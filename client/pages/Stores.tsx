@@ -164,7 +164,7 @@ export default function Stores() {
         ) : (
           <div>
             <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
-              <div><p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#2563EB]">Workspace locations</p><h1 className="mt-2 font-sans text-[30px] font-semibold tracking-[-0.05em] sm:text-[36px]">Stores / Warehouses</h1><p className="mt-2 text-[12px] text-white/40">Manage the locations where your inventory is held.</p></div>
+              <div><p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#2563EB]">Workspace locations</p><h1 className="mt-2 font-sans text-[30px] font-semibold tracking-[-0.05em] sm:text-[36px]">Warehouses</h1><p className="mt-2 text-[12px] text-white/40">Manage the locations where your inventory is held.</p></div>
               <Link to="/dashboard/stores/new" className="flex h-11 items-center gap-2 rounded-xl bg-[#2563EB] px-4 text-[11px] font-semibold text-white transition hover:bg-[#2563EB]/90"><CirclePlus size={16} /> Add Store/Warehouse</Link>
             </div>
             {error && <p role="alert" className="mb-4 rounded-xl border border-[#e58b7e]/20 bg-[#e58b7e]/[0.06] px-3.5 py-3 text-[11px] text-[#f0a297]">{error}</p>}
