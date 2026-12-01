@@ -66,6 +66,7 @@ const App = () => (
           <Route path="/dashboard/closing-stock/:closingStockId/edit" element={<ClosingStock />} />
           <Route path="/dashboard/purchases" element={<Purchases />} />
           <Route path="/dashboard/purchases/new" element={<Purchases />} />
+          <Route path="/dashboard/purchases/:purchaseId/edit" element={<Purchases />} />
           <Route path="/dashboard/notifications" element={<Notifications />} />
           <Route path="/dashboard/sale-data-import" element={<SaleDataImport />} />
           <Route path="/dashboard/sales-report" element={<SalesReport />} />

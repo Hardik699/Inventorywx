@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { ArrowLeft, CalendarClock, CirclePlus, LoaderCircle, MapPin, Plus, ShoppingCart } from "lucide-react";
+import { ArrowLeft, CalendarClock, CirclePlus, Edit3, LoaderCircle, MapPin, Plus, ShoppingCart, Trash2 } from "lucide-react";
 import InventoryLayout from "@/components/InventoryLayout";
+import { confirmWithPassword } from "@/components/DeletePasswordGate";
 import { TablePagination, usePagination } from "@/components/TablePagination";
 
 type Store = { storeId: string; name: string };
@@ -10,6 +11,7 @@ type Option = { kind: string; value: string };
 type PurchaseLine = { productId: string; name: string; variation: string; cartons: number; extraQuantity: number; totalQuantity: number; totalWeightKg: number };
 type PurchaseRecord = {
   purchaseId: string;
+  storeId: string;
   storeName: string;
   vendorName: string;
   billNumber: string;
@@ -34,6 +36,11 @@ function currentLocalDateTime() {
   return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
+function localDateTimeValue(value: string) {
+  const date = new Date(value);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
 function quantityValue(value: string) {
   return value === "" ? 0 : Math.max(0, Number(value));
 }
@@ -46,6 +53,7 @@ function PurchaseList() {
   const [records, setRecords] = useState<PurchaseRecord[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [deletingId, setDeletingId] = useState("");
   const purchasePagination = usePagination(records);
 
   useEffect(() => {
@@ -70,6 +78,26 @@ function PurchaseList() {
     return () => { active = false; };
   }, [navigate]);
 
+  async function deletePurchase(record: PurchaseRecord) {
+    if (!(await confirmWithPassword(`Delete purchase ${record.billNumber}? Confirmed purchases cannot be deleted because they affect warehouse stock.`))) return;
+    setError("");
+    setDeletingId(record.purchaseId);
+    try {
+      const response = await fetch(`/api/inventory/purchases/${encodeURIComponent(record.purchaseId)}`, { method: "DELETE", credentials: "same-origin" });
+      const result = await response.json() as { message?: string };
+      if (response.status === 401) {
+        navigate("/", { replace: true });
+        return;
+      }
+      if (!response.ok) throw new Error(result.message ?? "Couldn't delete this purchase.");
+      setRecords((current) => current.filter((purchase) => purchase.purchaseId !== record.purchaseId));
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : "Couldn't delete this purchase.");
+    } finally {
+      setDeletingId("");
+    }
+  }
+
   return (
     <div>
       <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
@@ -85,7 +113,7 @@ function PurchaseList() {
         <div className="overflow-hidden rounded-[16px] border border-white/[0.07] bg-[#020B1F]">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[980px] text-left">
-              <thead><tr className="border-b border-white/[0.07] text-[9px] font-semibold uppercase tracking-[0.14em] text-white/35"><th className="px-4 py-3.5">Date &amp; time</th><th className="px-4 py-3.5">Bill no.</th><th className="px-4 py-3.5">Vendor</th><th className="px-4 py-3.5">Warehouse</th><th className="px-4 py-3.5">Products</th><th className="px-4 py-3.5">Total qty</th><th className="px-4 py-3.5">Weight</th><th className="px-4 py-3.5">Status</th></tr></thead>
+              <thead><tr className="border-b border-white/[0.07] text-[9px] font-semibold uppercase tracking-[0.14em] text-white/35"><th className="px-4 py-3.5">Date &amp; time</th><th className="px-4 py-3.5">Bill no.</th><th className="px-4 py-3.5">Vendor</th><th className="px-4 py-3.5">Warehouse</th><th className="px-4 py-3.5">Products</th><th className="px-4 py-3.5">Total qty</th><th className="px-4 py-3.5">Weight</th><th className="px-4 py-3.5">Status</th><th className="px-4 py-3.5">Actions</th></tr></thead>
               <tbody>{purchasePagination.pagedItems.map((record) => <tr key={record.purchaseId} className="border-b border-white/[0.045] last:border-0 hover:bg-white/[0.02]">
                 <td className="px-4 py-4"><p className="text-[10px] text-white/75">{new Date(record.purchaseDate).toLocaleString()}</p><p className="mt-1 font-mono text-[9px] text-white/40">{record.purchaseId}</p></td>
                 <td className="px-4 py-4 font-mono text-[10px] text-white/65">{record.billNumber}</td>
@@ -95,6 +123,7 @@ function PurchaseList() {
                 <td className="px-4 py-4 font-mono text-[10px] text-[#2563EB]">{formatQuantity(record.totalQuantity)}</td>
                 <td className="px-4 py-4 font-mono text-[10px] text-white/65">{formatWeight(record.totalWeightKg)} kg</td>
                 <td className="px-4 py-4"><span className={`inline-flex rounded-full border px-2.5 py-1 text-[10px] capitalize ${statusClasses[record.status]}`}>{record.status}</span></td>
+                <td className="px-4 py-3"><div className="flex items-center gap-1">{record.status !== "confirmed" ? <><Link to={`/dashboard/purchases/${encodeURIComponent(record.purchaseId)}/edit`} aria-label={`Edit purchase ${record.billNumber}`} className="grid h-10 w-10 place-items-center rounded-lg text-white/40 transition sm:h-8 sm:w-8 hover:bg-[#2563EB]/[0.1] hover:text-[#2563EB]"><Edit3 size={14} /></Link><button type="button" disabled={deletingId === record.purchaseId} onClick={() => void deletePurchase(record)} aria-label={`Delete purchase ${record.billNumber}`} className="grid h-10 w-10 place-items-center rounded-lg text-white/40 transition sm:h-8 sm:w-8 hover:bg-[#e58b7e]/[0.1] hover:text-[#f0a297] disabled:opacity-40"><Trash2 size={14} /></button></> : <span className="px-3 text-white/25">—</span>}</div></td>
               </tr>)}</tbody>
             </table>
           </div>
@@ -114,6 +143,10 @@ function PurchaseList() {
 
 function PurchaseForm() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const isEditPage = location.pathname.endsWith("/edit");
+  const purchasePathParts = location.pathname.split("/");
+  const purchaseId = isEditPage ? decodeURIComponent(purchasePathParts[purchasePathParts.length - 2] ?? "") : "";
   const [stores, setStores] = useState<Store[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [vendors, setVendors] = useState<string[]>([]);
@@ -129,6 +162,7 @@ function PurchaseForm() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [editingPurchaseStatus, setEditingPurchaseStatus] = useState<PurchaseRecord["status"] | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -140,24 +174,38 @@ function PurchaseForm() {
           fetch("/api/inventory/products", { credentials: "same-origin" }),
           fetch("/api/inventory/options", { credentials: "same-origin" }),
         ]);
-        if ([meResponse, storesResponse, productsResponse, optionsResponse].some((response) => response.status === 401)) {
+        const purchasesResponse = isEditPage ? await fetch("/api/inventory/purchases", { credentials: "same-origin" }) : null;
+        if ([meResponse, storesResponse, productsResponse, optionsResponse].some((response) => response.status === 401) || purchasesResponse?.status === 401) {
           navigate("/", { replace: true });
           return;
         }
-        if (!storesResponse.ok || !productsResponse.ok || !optionsResponse.ok) throw new Error("Couldn't load the purchase form. Please try again.");
+        if (!storesResponse.ok || !productsResponse.ok || !optionsResponse.ok || (purchasesResponse && !purchasesResponse.ok)) throw new Error("Couldn't load the purchase form. Please try again.");
         const me = await meResponse.json() as { role?: string; storeId?: string };
         const loadedStores = await storesResponse.json() as Store[];
         const allProducts = await productsResponse.json() as Product[];
         const options = await optionsResponse.json() as Option[];
+        const existingPurchase = purchasesResponse ? (await purchasesResponse.json() as PurchaseRecord[]).find((purchase) => purchase.purchaseId === purchaseId) : undefined;
+        if (isEditPage && !existingPurchase) throw new Error("Purchase record not found.");
+        if (existingPurchase?.status === "confirmed") {
+          navigate("/dashboard/purchases", { replace: true });
+          return;
+        }
         if (!active) return;
-        const templateProducts = allProducts.filter((product) => product.addToTemplate === true);
+        const currentProductIds = new Set(existingPurchase?.items.map((item) => item.productId));
+        const availableProducts = allProducts.filter((product) => product.addToTemplate === true || currentProductIds.has(product.productId));
         const lockedId = me.role !== "admin" && me.storeId ? me.storeId : "";
         setStores(lockedId ? loadedStores.filter((store) => store.storeId === lockedId) : loadedStores);
         setLockedStoreId(lockedId);
-        setStoreId(lockedId || (loadedStores.length === 1 ? loadedStores[0].storeId : ""));
-        setVendors(options.filter((option) => option.kind === "vendor").map((option) => option.value));
-        setProducts(templateProducts);
-        setRows(templateProducts.map((product) => ({ productId: product.productId, cartons: "0", extraQuantity: "0" })));
+        setStoreId(existingPurchase?.storeId ?? (lockedId || (loadedStores.length === 1 ? loadedStores[0].storeId : "")));
+        setVendors([...new Set([...options.filter((option) => option.kind === "vendor").map((option) => option.value), ...(existingPurchase ? [existingPurchase.vendorName] : [])])]);
+        setProducts(availableProducts);
+        setRows(existingPurchase ? existingPurchase.items.map((item) => ({ productId: item.productId, cartons: String(item.cartons), extraQuantity: String(item.extraQuantity) })) : availableProducts.map((product) => ({ productId: product.productId, cartons: "0", extraQuantity: "0" })));
+        if (existingPurchase) {
+          setVendorName(existingPurchase.vendorName);
+          setBillNumber(existingPurchase.billNumber);
+          setPurchaseDate(localDateTimeValue(existingPurchase.purchaseDate));
+          setEditingPurchaseStatus(existingPurchase.status);
+        }
       } catch (loadError) {
         if (active) setError(loadError instanceof Error ? loadError.message : "Couldn't load the purchase form.");
       } finally {
@@ -166,7 +214,7 @@ function PurchaseForm() {
     }
     void loadForm();
     return () => { active = false; };
-  }, [navigate]);
+  }, [isEditPage, navigate, purchaseId]);
 
   const productsById = useMemo(() => new Map(products.map((product) => [product.productId, product])), [products]);
   const calculatedRows = useMemo(() => rows.map((row) => {
@@ -218,8 +266,8 @@ function PurchaseForm() {
     setError("");
     setSaving(true);
     try {
-      const response = await fetch("/api/inventory/purchases", {
-        method: "POST",
+      const response = await fetch(isEditPage ? `/api/inventory/purchases/${encodeURIComponent(purchaseId)}` : "/api/inventory/purchases", {
+        method: isEditPage ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
         body: JSON.stringify({
@@ -249,8 +297,8 @@ function PurchaseForm() {
       <Link to="/dashboard/purchases" className="inline-flex items-center gap-2 text-[11px] font-medium text-white/45 transition hover:text-white"><ArrowLeft size={14} /> Back to Purchases</Link>
       <div className="mb-7 mt-6">
         <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#2563EB]">Stock in</p>
-        <h1 className="mt-2 font-sans text-[27px] font-semibold tracking-[-0.045em] sm:text-[34px]">Add Purchase</h1>
-        <p className="mt-2 text-[12px] text-white/40">The purchase stays pending until an administrator confirms it and adds the stock.</p>
+        <h1 className="mt-2 font-sans text-[27px] font-semibold tracking-[-0.045em] sm:text-[34px]">{isEditPage ? "Edit Purchase" : "Add Purchase"}</h1>
+        <p className="mt-2 text-[12px] text-white/40">{editingPurchaseStatus === "rejected" ? "Saving this purchase will resubmit it for administrator approval." : "The purchase stays pending until an administrator confirms it and adds the stock."}</p>
       </div>
       {loading ? <div className="flex min-h-[220px] items-center justify-center rounded-[20px] border border-white/[0.08] bg-[#020B1F]"><LoaderCircle size={20} className="animate-spin text-[#2563EB]" /></div> : (
         <form onSubmit={savePurchase} className="rounded-[20px] border border-white/[0.08] bg-[#020B1F] p-4 sm:p-7">
@@ -307,7 +355,7 @@ function PurchaseForm() {
           {error && <p role="alert" className="mt-5 rounded-xl border border-[#e58b7e]/20 bg-[#e58b7e]/[0.06] px-3.5 py-3 text-[11px] text-[#f0a297]">{error}</p>}
           <div className="mt-7 flex flex-col-reverse justify-end gap-2 border-t border-white/[0.07] pt-5 sm:flex-row">
             <Link to="/dashboard/purchases" className="flex h-11 items-center justify-center rounded-xl border border-white/10 px-5 text-[11px] font-medium text-white/55 transition hover:bg-white/[0.04] hover:text-white">Cancel</Link>
-            <button type="submit" disabled={saving || !storeId || !vendorName || !products.length || totalQuantity < 1} className="flex h-11 items-center justify-center gap-2 rounded-xl bg-[#2563EB] px-5 text-[11px] font-semibold text-white transition hover:bg-[#2563EB]/90 disabled:cursor-not-allowed disabled:opacity-50">{saving ? <><LoaderCircle size={14} className="animate-spin" /> Saving…</> : <><ShoppingCart size={14} /> Save &amp; submit for approval</>}</button>
+            <button type="submit" disabled={saving || !storeId || !vendorName || !products.length || totalQuantity < 1} className="flex h-11 items-center justify-center gap-2 rounded-xl bg-[#2563EB] px-5 text-[11px] font-semibold text-white transition hover:bg-[#2563EB]/90 disabled:cursor-not-allowed disabled:opacity-50">{saving ? <><LoaderCircle size={14} className="animate-spin" /> Saving…</> : <><ShoppingCart size={14} /> {isEditPage ? "Save changes and resubmit" : "Save & submit for approval"}</>}</button>
           </div>
         </form>
       )}
@@ -317,6 +365,6 @@ function PurchaseForm() {
 
 export default function Purchases() {
   const location = useLocation();
-  const isAddPage = location.pathname === "/dashboard/purchases/new";
-  return <InventoryLayout><section className="flex-1 px-4 py-7 sm:px-7 sm:py-9 lg:px-10">{isAddPage ? <PurchaseForm /> : <PurchaseList />}</section></InventoryLayout>;
+  const isFormPage = location.pathname === "/dashboard/purchases/new" || location.pathname.endsWith("/edit");
+  return <InventoryLayout><section className="flex-1 px-4 py-7 sm:px-7 sm:py-9 lg:px-10">{isFormPage ? <PurchaseForm /> : <PurchaseList />}</section></InventoryLayout>;
 }

@@ -2575,6 +2575,122 @@ export const createPurchase: RequestHandler = async (request, response) => {
   }
 };
 
+export const updatePurchase: RequestHandler = async (request, response) => {
+  const requestedPurchaseId = request.params.purchaseId;
+  if (typeof requestedPurchaseId !== "string" || !/^PUR-\d{4}-[A-F0-9]{12}$/.test(requestedPurchaseId) || !validPurchaseSubmission(request.body)) {
+    response.status(400).json({ message: "Enter valid purchase details." });
+    return;
+  }
+  const body = request.body;
+  if (new Set(body.items.map((item) => item.productId)).size !== body.items.length) {
+    response.status(400).json({ message: "Choose each product only once." });
+    return;
+  }
+  try {
+    const context = await authorize(request, response, ["admin", "store_admin", "store"]);
+    if (!context) return;
+    const purchases = context.database.collection<InventoryPurchase>("purchases");
+    const existing = await purchases.findOne({ purchaseId: requestedPurchaseId });
+    if (!existing) {
+      response.status(404).json({ message: "Purchase record not found." });
+      return;
+    }
+    if (existing.status === "confirmed") {
+      response.status(409).json({ message: "Confirmed purchases cannot be edited because they affect warehouse stock." });
+      return;
+    }
+    if (context.user.role !== "admin" && (existing.storeId !== context.user.storeId || body.storeId !== context.user.storeId)) {
+      response.status(403).json({ message: "Purchases are limited to your assigned warehouse." });
+      return;
+    }
+    const vendorName = body.vendorName.trim();
+    const vendor = await context.database.collection<InventoryOption>("inventoryOptions").findOne({ kind: "vendor", normalizedValue: vendorName.toLocaleLowerCase() });
+    if (!vendor) {
+      response.status(400).json({ message: "Select an existing vendor or create a new one." });
+      return;
+    }
+    const store = await context.database.collection<InventoryStore>("stores").findOne({ storeId: body.storeId });
+    if (!store) {
+      response.status(400).json({ message: "Select an existing store or warehouse." });
+      return;
+    }
+    const productIds = body.items.map((item) => item.productId);
+    const existingProductIds = existing.items.map((item) => item.productId);
+    const products = await context.database.collection<InventoryProduct>("products").find({
+      productId: { $in: productIds },
+      $or: [{ addToTemplate: true }, { productId: { $in: existingProductIds } }],
+    }).toArray();
+    const productById = new Map(products.map((product) => [product.productId, product]));
+    if (productById.size !== body.items.length) {
+      response.status(400).json({ message: "One or more selected products are unavailable or not enabled for templates." });
+      return;
+    }
+    const items = buildInventoryLines(body.items, productById);
+    if (!items.length) {
+      response.status(400).json({ message: "Enter cartons or extra quantity for at least one product." });
+      return;
+    }
+    const result = await purchases.updateOne(
+      { purchaseId: requestedPurchaseId, status: { $in: ["pending", "rejected"] } },
+      {
+        $set: {
+          storeId: store.storeId,
+          storeName: store.name,
+          vendorName: vendor.value,
+          billNumber: body.billNumber.trim(),
+          purchaseDate: new Date(body.purchaseDate),
+          items,
+          totalQuantity: items.reduce((total, item) => total + item.totalQuantity, 0),
+          totalWeightKg: items.reduce((total, item) => total + item.totalWeightKg, 0),
+          status: "pending",
+        },
+        $unset: { reviewedBy: "", reviewedAt: "" },
+      },
+    );
+    if (!result.matchedCount) {
+      response.status(409).json({ message: "This purchase has already been reviewed." });
+      return;
+    }
+    response.status(200).json({ message: "Purchase updated and submitted for approval." });
+  } catch {
+    handleDatabaseError(response);
+  }
+};
+
+export const deletePurchase: RequestHandler = async (request, response) => {
+  const requestedPurchaseId = request.params.purchaseId;
+  if (typeof requestedPurchaseId !== "string" || !/^PUR-\d{4}-[A-F0-9]{12}$/.test(requestedPurchaseId)) {
+    response.status(400).json({ message: "Choose a valid purchase." });
+    return;
+  }
+  try {
+    const context = await authorize(request, response, ["admin", "store_admin", "store"]);
+    if (!context) return;
+    const purchases = context.database.collection<InventoryPurchase>("purchases");
+    const purchase = await purchases.findOne({ purchaseId: requestedPurchaseId });
+    if (!purchase) {
+      response.status(404).json({ message: "Purchase record not found." });
+      return;
+    }
+    if (context.user.role !== "admin" && purchase.storeId !== context.user.storeId) {
+      response.status(403).json({ message: "Purchases are limited to your assigned warehouse." });
+      return;
+    }
+    if (purchase.status === "confirmed") {
+      response.status(409).json({ message: "Confirmed purchases cannot be deleted because they affect warehouse stock." });
+      return;
+    }
+    const result = await purchases.deleteOne({ purchaseId: requestedPurchaseId, status: { $in: ["pending", "rejected"] } });
+    if (!result.deletedCount) {
+      response.status(409).json({ message: "This purchase has already been reviewed." });
+      return;
+    }
+    response.status(200).json({ message: "Purchase deleted." });
+  } catch {
+    handleDatabaseError(response);
+  }
+};
+
 export const decidePurchase: RequestHandler = async (request, response) => {
   const requestedPurchaseId = request.params.purchaseId;
   const { decision } = request.body ?? {};
