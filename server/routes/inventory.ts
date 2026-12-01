@@ -470,7 +470,7 @@ async function getInventoryDatabase() {
   const { database, client, ready } = getDatabase();
   inventoryIndexes ??= ready.then(async () => {
     await database.collection("sales").dropIndex("importId_1_rowNumber_1").catch((error: { codeName?: string }) => {
-      if (error.codeName !== "IndexNotFound") throw error;
+      if (error.codeName !== "IndexNotFound" && error.codeName !== "NamespaceNotFound") throw error;
     });
     await Promise.all([
       database.collection<InventoryProduct>("products").createIndex({ productId: 1 }, { unique: true }),
