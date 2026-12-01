@@ -1,0 +1,201 @@
+/** @import must precede all other statements */
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap");
+
+@import "tailwindcss";
+
+/* Theme, content globs, and plugins are declared in tailwind.config.ts. */
+@config "../tailwind.config.ts";
+
+@layer base {
+  /**
+   * Palette: Dark Navy #020B1F, Slate #6A7D97, Primary Blue #2563EB,
+   * Success #8BBC83, Warning #F5C15D, White #FFFFFF, Light Grey #F1F5F9.
+   * Red is reserved for errors and critical alerts.
+   */
+  :root {
+    --background: 210 40% 96%;
+    --foreground: 221 88% 6%;
+    --card: 0 0% 100%;
+    --card-foreground: 221 88% 6%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 221 88% 6%;
+    --primary: 221 83% 53%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 210 40% 96%;
+    --secondary-foreground: 221 88% 6%;
+    --muted: 210 40% 96%;
+    --muted-foreground: 215 18% 50%;
+    --accent: 210 40% 96%;
+    --accent-foreground: 221 88% 6%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 215 18% 50%;
+    --input: 215 18% 50%;
+    --ring: 221 83% 53%;
+    --radius: 0.75rem;
+    --sidebar-background: 0 0% 100%;
+    --sidebar-foreground: 221 88% 6%;
+    --sidebar-primary: 221 83% 53%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 210 40% 96%;
+    --sidebar-accent-foreground: 221 88% 6%;
+    --sidebar-border: 215 18% 50%;
+    --sidebar-ring: 221 83% 53%;
+  }
+
+  .dark {
+    --background: 221 88% 6%;
+    --foreground: 0 0% 100%;
+    --card: 221 88% 6%;
+    --card-foreground: 0 0% 100%;
+    --popover: 221 88% 6%;
+    --popover-foreground: 0 0% 100%;
+    --primary: 221 83% 53%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 221 88% 6%;
+    --secondary-foreground: 0 0% 100%;
+    --muted: 221 88% 6%;
+    --muted-foreground: 215 18% 50%;
+    --accent: 221 88% 6%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 62% 45%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 215 18% 50%;
+    --input: 215 18% 50%;
+    --ring: 221 83% 53%;
+    --sidebar-background: 221 88% 6%;
+    --sidebar-foreground: 0 0% 100%;
+    --sidebar-primary: 221 83% 53%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 221 88% 6%;
+    --sidebar-accent-foreground: 0 0% 100%;
+    --sidebar-border: 215 18% 50%;
+    --sidebar-ring: 221 83% 53%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html {
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    font-feature-settings: "cv11", "ss01";
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: -0.02em;
+  }
+
+  :where(p, span, li, h1, h2, h3, h4, h5, h6, a, button, label, td, th) {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .recharts-tooltip-wrapper,
+  .recharts-tooltip-wrapper * {
+    overflow-wrap: normal;
+    word-break: normal;
+  }
+
+  pre,
+  code {
+    overflow-x: auto;
+    white-space: pre;
+  }
+}
+
+main[data-theme="light"] {
+  color-scheme: light;
+}
+
+/* Dark-first surfaces become white cards in light mode. */
+main[data-theme="light"] [class~="bg-[#020B1F]"],
+main[data-theme="light"] [class*="bg-[#020B1F]/"]:not([class*="fixed"]) {
+  background-color: #ffffff !important;
+}
+
+main[data-theme="light"] [class~="bg-white/[0.02]"],
+main[data-theme="light"] [class~="bg-white/[0.025]"],
+main[data-theme="light"] [class~="bg-white/[0.04]"],
+main[data-theme="light"] [class~="bg-white/[0.05]"],
+main[data-theme="light"] [class~="bg-white/[0.06]"],
+main[data-theme="light"] [class~="bg-white/[0.08]"] {
+  background-color: #f1f5f9 !important;
+}
+
+main[data-theme="light"] [class~="hover:bg-white/[0.02]"]:hover,
+main[data-theme="light"] [class~="hover:bg-white/[0.04]"]:hover,
+main[data-theme="light"] [class~="hover:bg-white/[0.05]"]:hover {
+  background-color: #f1f5f9 !important;
+}
+
+main[data-theme="light"] [class*="border-white"],
+main[data-theme="light"] [class*="divide-white"] {
+  border-color: color-mix(in srgb, #6a7d97 30%, transparent) !important;
+}
+
+/* White text stays white on blue buttons; elsewhere it becomes navy for light surfaces. */
+main[data-theme="light"] [class~="text-white"]:not([class*="bg-[#2563EB]"]) {
+  color: #020b1f !important;
+}
+
+main[data-theme="light"] [class~="text-white/85"],
+main[data-theme="light"] [class~="text-white/80"],
+main[data-theme="light"] [class~="text-white/75"],
+main[data-theme="light"] [class~="text-white/70"],
+main[data-theme="light"] [class~="text-white/65"] {
+  color: color-mix(in srgb, #020b1f 80%, transparent) !important;
+}
+
+main[data-theme="light"] [class~="text-white/60"],
+main[data-theme="light"] [class~="text-white/55"],
+main[data-theme="light"] [class~="text-white/50"],
+main[data-theme="light"] [class~="text-white/45"],
+main[data-theme="light"] [class~="text-white/40"],
+main[data-theme="light"] [class~="text-white/35"],
+main[data-theme="light"] [class~="text-white/30"],
+main[data-theme="light"] [class~="text-white/25"] {
+  color: #6a7d97 !important;
+}
+
+main[data-theme="light"] [class~="text-[#F1F5F9]"]:not([class*="bg-[#2563EB]"]) {
+  color: #020b1f !important;
+}
+
+main[data-theme="light"] [class~="text-[#F5C15D]"] {
+  color: #020b1f !important;
+}
+
+main[data-theme="light"] [class~="hover:text-white"]:hover,
+main[data-theme="light"] [class~="hover:text-white/80"]:hover {
+  color: #2563eb !important;
+}
+
+main[data-theme="light"] input::placeholder,
+main[data-theme="light"] textarea::placeholder {
+  color: #6a7d97 !important;
+}
+
+main[data-theme="light"] .recharts-cartesian-grid line {
+  stroke: #6a7d97;
+  stroke-opacity: 0.25;
+}
+
+main[data-theme="light"] .recharts-cartesian-axis-tick text {
+  fill: #020b1f;
+}

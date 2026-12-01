@@ -1,0 +1,323 @@
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { ArrowLeft, CalendarClock, CirclePlus, LoaderCircle, MapPin, Plus, ShoppingCart } from "lucide-react";
+import InventoryLayout from "@/components/InventoryLayout";
+import { TablePagination, usePagination } from "@/components/TablePagination";
+
+type Store = { storeId: string; name: string };
+type Product = { productId: string; name: string; variation: string; unitsPerCarton: number; unit: string; weightGrams: number; addToTemplate?: boolean };
+type Option = { kind: string; value: string };
+type PurchaseLine = { productId: string; name: string; variation: string; cartons: number; extraQuantity: number; totalQuantity: number; totalWeightKg: number };
+type PurchaseRecord = {
+  purchaseId: string;
+  storeName: string;
+  vendorName: string;
+  billNumber: string;
+  purchaseDate: string;
+  items: PurchaseLine[];
+  totalQuantity: number;
+  totalWeightKg: number;
+  status: "pending" | "confirmed" | "rejected";
+};
+type DraftRow = { productId: string; cartons: string; extraQuantity: string };
+
+const inputClass = "h-11 w-full rounded-xl border border-white/[0.09] bg-[#020B1F] px-3 text-[12px] text-[#F1F5F9] outline-none transition placeholder:text-white/25 focus:border-[#2563EB]/60 focus:ring-4 focus:ring-[#2563EB]/[0.08]";
+const labelClass = "mb-2 block text-[11px] font-semibold text-white/65";
+const statusClasses: Record<PurchaseRecord["status"], string> = {
+  pending: "border-[#F5C15D]/25 bg-[#F5C15D]/[0.07] text-[#F5C15D]",
+  rejected: "border-[#e58b7e]/25 bg-[#e58b7e]/[0.07] text-[#f0a297]",
+  confirmed: "border-[#2563EB]/25 bg-[#2563EB]/[0.07] text-[#2563EB]",
+};
+
+function currentLocalDateTime() {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+function quantityValue(value: string) {
+  return value === "" ? 0 : Math.max(0, Number(value));
+}
+
+const formatQuantity = (value: number) => new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(value);
+const formatWeight = (value: number) => new Intl.NumberFormat("en-IN", { maximumFractionDigits: 3 }).format(value);
+
+function PurchaseList() {
+  const navigate = useNavigate();
+  const [records, setRecords] = useState<PurchaseRecord[]>([]);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const purchasePagination = usePagination(records);
+
+  useEffect(() => {
+    let active = true;
+    async function loadPurchases() {
+      try {
+        const response = await fetch("/api/inventory/purchases", { credentials: "same-origin" });
+        if (response.status === 401) {
+          navigate("/", { replace: true });
+          return;
+        }
+        const result = await response.json() as PurchaseRecord[] | { message?: string };
+        if (!response.ok) throw new Error(!Array.isArray(result) && result.message ? result.message : "Couldn't load purchases.");
+        if (active) setRecords(result as PurchaseRecord[]);
+      } catch (loadError) {
+        if (active) setError(loadError instanceof Error ? loadError.message : "Couldn't load purchases.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void loadPurchases();
+    return () => { active = false; };
+  }, [navigate]);
+
+  return (
+    <div>
+      <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#2563EB]">Stock in</p>
+          <h1 className="mt-2 font-sans text-[30px] font-semibold tracking-[-0.05em] sm:text-[36px]">Purchases</h1>
+          <p className="mt-2 text-[12px] text-white/40">Purchases stay pending until an administrator confirms them and adds the stock.</p>
+        </div>
+        <Link to="/dashboard/purchases/new" className="flex h-11 items-center gap-2 rounded-xl bg-[#2563EB] px-4 text-[11px] font-semibold text-white transition hover:bg-[#2563EB]/90"><CirclePlus size={16} /> Add Purchase</Link>
+      </div>
+      {error && <p role="alert" className="mb-4 rounded-xl border border-[#e58b7e]/20 bg-[#e58b7e]/[0.06] px-3.5 py-3 text-[11px] text-[#f0a297]">{error}</p>}
+      {loading ? <div className="flex min-h-[220px] items-center justify-center rounded-[18px] border border-white/[0.07] bg-[#020B1F]"><LoaderCircle size={20} className="animate-spin text-[#2563EB]" /></div> : records.length ? (
+        <div className="overflow-hidden rounded-[16px] border border-white/[0.07] bg-[#020B1F]">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[980px] text-left">
+              <thead><tr className="border-b border-white/[0.07] text-[9px] font-semibold uppercase tracking-[0.14em] text-white/35"><th className="px-4 py-3.5">Date &amp; time</th><th className="px-4 py-3.5">Bill no.</th><th className="px-4 py-3.5">Vendor</th><th className="px-4 py-3.5">Warehouse</th><th className="px-4 py-3.5">Products</th><th className="px-4 py-3.5">Total qty</th><th className="px-4 py-3.5">Weight</th><th className="px-4 py-3.5">Status</th></tr></thead>
+              <tbody>{purchasePagination.pagedItems.map((record) => <tr key={record.purchaseId} className="border-b border-white/[0.045] last:border-0 hover:bg-white/[0.02]">
+                <td className="px-4 py-4"><p className="text-[10px] text-white/75">{new Date(record.purchaseDate).toLocaleString()}</p><p className="mt-1 font-mono text-[9px] text-white/40">{record.purchaseId}</p></td>
+                <td className="px-4 py-4 font-mono text-[10px] text-white/65">{record.billNumber}</td>
+                <td className="px-4 py-4 text-[10px] text-white/65">{record.vendorName}</td>
+                <td className="px-4 py-4 text-[10px] text-white/65"><span className="inline-flex items-center gap-1.5"><MapPin size={12} className="text-white/30" />{record.storeName}</span></td>
+                <td className="px-4 py-4 text-[10px] text-white/60">{record.items.map((item) => `${item.name} (${item.variation})`).join(", ")}</td>
+                <td className="px-4 py-4 font-mono text-[10px] text-[#2563EB]">{formatQuantity(record.totalQuantity)}</td>
+                <td className="px-4 py-4 font-mono text-[10px] text-white/65">{formatWeight(record.totalWeightKg)} kg</td>
+                <td className="px-4 py-4"><span className={`inline-flex rounded-full border px-2.5 py-1 text-[10px] capitalize ${statusClasses[record.status]}`}>{record.status}</span></td>
+              </tr>)}</tbody>
+            </table>
+          </div>
+          <TablePagination page={purchasePagination.page} pageCount={purchasePagination.pageCount} pageSize={purchasePagination.pageSize} totalItems={purchasePagination.totalItems} onPageChange={purchasePagination.setPage} onPageSizeChange={purchasePagination.setPageSize} />
+        </div>
+      ) : (
+        <div className="flex min-h-[300px] flex-col items-center justify-center rounded-[18px] border border-dashed border-white/[0.1] bg-[#020B1F]/60 px-5 text-center">
+          <div className="mb-4 grid h-12 w-12 place-items-center rounded-2xl border border-white/[0.08] bg-white/[0.025] text-[#2563EB]"><ShoppingCart size={20} /></div>
+          <h2 className="text-[14px] font-semibold">No purchases yet</h2>
+          <p className="mt-2 max-w-[320px] text-[11px] leading-5 text-white/40">Record a vendor purchase to send it to an administrator for approval.</p>
+          <Link to="/dashboard/purchases/new" className="mt-5 inline-flex h-10 items-center gap-2 rounded-xl bg-[#2563EB] px-4 text-[10px] font-semibold text-white transition hover:bg-[#2563EB]/90"><Plus size={14} /> Add first purchase</Link>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PurchaseForm() {
+  const navigate = useNavigate();
+  const [stores, setStores] = useState<Store[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [vendors, setVendors] = useState<string[]>([]);
+  const [lockedStoreId, setLockedStoreId] = useState("");
+  const [storeId, setStoreId] = useState("");
+  const [vendorName, setVendorName] = useState("");
+  const [newVendorName, setNewVendorName] = useState("");
+  const [addingVendor, setAddingVendor] = useState(false);
+  const [billNumber, setBillNumber] = useState("");
+  const [purchaseDate, setPurchaseDate] = useState(currentLocalDateTime);
+  const purchaseDateInputRef = useRef<HTMLInputElement>(null);
+  const [rows, setRows] = useState<DraftRow[]>([]);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    async function loadForm() {
+      try {
+        const [meResponse, storesResponse, productsResponse, optionsResponse] = await Promise.all([
+          fetch("/api/auth/me", { credentials: "same-origin" }),
+          fetch("/api/inventory/stores", { credentials: "same-origin" }),
+          fetch("/api/inventory/products", { credentials: "same-origin" }),
+          fetch("/api/inventory/options", { credentials: "same-origin" }),
+        ]);
+        if ([meResponse, storesResponse, productsResponse, optionsResponse].some((response) => response.status === 401)) {
+          navigate("/", { replace: true });
+          return;
+        }
+        if (!storesResponse.ok || !productsResponse.ok || !optionsResponse.ok) throw new Error("Couldn't load the purchase form. Please try again.");
+        const me = await meResponse.json() as { role?: string; storeId?: string };
+        const loadedStores = await storesResponse.json() as Store[];
+        const allProducts = await productsResponse.json() as Product[];
+        const options = await optionsResponse.json() as Option[];
+        if (!active) return;
+        const templateProducts = allProducts.filter((product) => product.addToTemplate === true);
+        const lockedId = me.role !== "admin" && me.storeId ? me.storeId : "";
+        setStores(lockedId ? loadedStores.filter((store) => store.storeId === lockedId) : loadedStores);
+        setLockedStoreId(lockedId);
+        setStoreId(lockedId || (loadedStores.length === 1 ? loadedStores[0].storeId : ""));
+        setVendors(options.filter((option) => option.kind === "vendor").map((option) => option.value));
+        setProducts(templateProducts);
+        setRows(templateProducts.map((product) => ({ productId: product.productId, cartons: "0", extraQuantity: "0" })));
+      } catch (loadError) {
+        if (active) setError(loadError instanceof Error ? loadError.message : "Couldn't load the purchase form.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void loadForm();
+    return () => { active = false; };
+  }, [navigate]);
+
+  const productsById = useMemo(() => new Map(products.map((product) => [product.productId, product])), [products]);
+  const calculatedRows = useMemo(() => rows.map((row) => {
+    const product = productsById.get(row.productId);
+    const cartons = quantityValue(row.cartons);
+    const extraQuantity = quantityValue(row.extraQuantity);
+    const totalQuantity = product ? cartons * product.unitsPerCarton + extraQuantity : 0;
+    return { ...row, product, totalQuantity, totalWeightKg: product ? totalQuantity * product.weightGrams / 1000 : 0 };
+  }), [rows, productsById]);
+  const totalQuantity = calculatedRows.reduce((total, row) => total + row.totalQuantity, 0);
+  const totalWeightKg = calculatedRows.reduce((total, row) => total + row.totalWeightKg, 0);
+  const formPagination = usePagination(calculatedRows);
+
+  function updateRow(productId: string, field: "cartons" | "extraQuantity", value: string) {
+    setRows((current) => current.map((row) => row.productId === productId ? { ...row, [field]: value } : row));
+  }
+
+  async function addVendor() {
+    const value = newVendorName.trim();
+    if (!value) return;
+    setError("");
+    setAddingVendor(true);
+    try {
+      const response = await fetch("/api/inventory/options", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ kind: "vendor", value }),
+      });
+      const result = await response.json() as { value?: string; message?: string };
+      if (response.status === 401) {
+        navigate("/", { replace: true });
+        return;
+      }
+      if (!response.ok) throw new Error(result.message ?? "Couldn't add the vendor.");
+      const savedName = result.value ?? value;
+      setVendors((current) => [...current.filter((name) => name !== savedName), savedName].sort((a, b) => a.localeCompare(b)));
+      setVendorName(savedName);
+      setNewVendorName("");
+    } catch (vendorError) {
+      setError(vendorError instanceof Error ? vendorError.message : "Couldn't add the vendor.");
+    } finally {
+      setAddingVendor(false);
+    }
+  }
+
+  async function savePurchase(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    setSaving(true);
+    try {
+      const response = await fetch("/api/inventory/purchases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          storeId,
+          vendorName,
+          billNumber,
+          purchaseDate: new Date(purchaseDate).toISOString(),
+          items: rows.map((row) => ({ productId: row.productId, cartons: quantityValue(row.cartons), extraQuantity: quantityValue(row.extraQuantity) })),
+        }),
+      });
+      const result = await response.json() as { message?: string };
+      if (response.status === 401) {
+        navigate("/", { replace: true });
+        return;
+      }
+      if (!response.ok) throw new Error(result.message ?? "Couldn't save the purchase.");
+      navigate("/dashboard/purchases", { replace: true });
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "Couldn't save the purchase.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="mx-auto max-w-[1100px]">
+      <Link to="/dashboard/purchases" className="inline-flex items-center gap-2 text-[11px] font-medium text-white/45 transition hover:text-white"><ArrowLeft size={14} /> Back to Purchases</Link>
+      <div className="mb-7 mt-6">
+        <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#2563EB]">Stock in</p>
+        <h1 className="mt-2 font-sans text-[27px] font-semibold tracking-[-0.045em] sm:text-[34px]">Add Purchase</h1>
+        <p className="mt-2 text-[12px] text-white/40">The purchase stays pending until an administrator confirms it and adds the stock.</p>
+      </div>
+      {loading ? <div className="flex min-h-[220px] items-center justify-center rounded-[20px] border border-white/[0.08] bg-[#020B1F]"><LoaderCircle size={20} className="animate-spin text-[#2563EB]" /></div> : (
+        <form onSubmit={savePurchase} className="rounded-[20px] border border-white/[0.08] bg-[#020B1F] p-4 sm:p-7">
+          <div className="mb-6 border-b border-white/[0.07] pb-4"><h2 className="text-[13px] font-semibold">Purchase details</h2><p className="mt-1 text-[10px] text-white/35">Select the warehouse, vendor and bill information.</p></div>
+          <div className="grid gap-5 sm:grid-cols-2">
+            <div>
+              <label htmlFor="purchaseStore" className={labelClass}>Store / Warehouse <span className="text-[#F5C15D]">*</span></label>
+              <select id="purchaseStore" required value={storeId} onChange={(event) => setStoreId(event.target.value)} disabled={Boolean(lockedStoreId) || stores.length === 1} className={`${inputClass} appearance-none disabled:opacity-60`}>
+                <option value="" disabled>Select store/warehouse</option>
+                {stores.map((store) => <option key={store.storeId} value={store.storeId}>{store.name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="purchaseVendor" className={labelClass}>Vendor name <span className="text-[#F5C15D]">*</span></label>
+              <select id="purchaseVendor" required value={vendorName} onChange={(event) => setVendorName(event.target.value)} className={`${inputClass} appearance-none`}>
+                <option value="" disabled>{vendors.length ? "Select vendor" : "No vendors yet — add one below"}</option>
+                {vendors.map((vendor) => <option key={vendor} value={vendor}>{vendor}</option>)}
+              </select>
+              <div className="mt-2 flex gap-2">
+                <input aria-label="New vendor name" maxLength={40} value={newVendorName} onChange={(event) => setNewVendorName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void addVendor(); } }} placeholder="Create a new vendor" className={`${inputClass} h-10 min-w-0`} />
+                <button type="button" disabled={addingVendor || !newVendorName.trim()} onClick={() => void addVendor()} className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-[#2563EB]/30 px-3 text-[10px] font-semibold text-[#2563EB] transition hover:bg-[#2563EB]/[0.06] disabled:opacity-40"><Plus size={13} /> {addingVendor ? "Adding…" : "Add vendor"}</button>
+              </div>
+            </div>
+            <div>
+              <label htmlFor="purchaseBill" className={labelClass}>Bill / invoice number <span className="text-[#F5C15D]">*</span></label>
+              <input id="purchaseBill" required maxLength={80} value={billNumber} onChange={(event) => setBillNumber(event.target.value)} placeholder="Enter bill or invoice number" className={inputClass} />
+            </div>
+            <div>
+              <label htmlFor="purchaseDateTime" className={labelClass}>Purchase date &amp; time <span className="text-[#F5C15D]">*</span></label>
+              <div className="relative"><input ref={purchaseDateInputRef} id="purchaseDateTime" required type="datetime-local" value={purchaseDate} onChange={(event) => setPurchaseDate(event.target.value)} className={`${inputClass} pr-10`} /><button type="button" aria-label="Open date and time picker" title="Open calendar" onClick={() => purchaseDateInputRef.current?.showPicker()} className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-lg text-white/45 transition hover:bg-white/[0.06] hover:text-[#2563EB]"><CalendarClock size={15} /></button></div>
+              <p className="mt-1.5 text-[10px] text-white/30">Defaults to now; change date and time if needed.</p>
+            </div>
+          </div>
+          {!products.length && <p className="mt-5 rounded-xl border border-[#F5C15D]/20 bg-[#F5C15D]/[0.06] px-3.5 py-3 text-[11px] text-[#F5C15D]">No products are enabled for templates yet.</p>}
+          <div className="mt-7 border-t border-white/[0.07] pt-6">
+            <div className="mb-4"><h2 className="text-[13px] font-semibold">Products purchased</h2><p className="mt-1 text-[10px] text-white/35">Totals use each product’s saved Qty per carton and gram weight.</p></div>
+            <div className="overflow-x-auto rounded-xl border border-white/[0.07]">
+              <table className="w-full min-w-[760px] text-left">
+                <thead><tr className="border-b border-white/[0.07] bg-white/[0.02] text-[9px] font-semibold uppercase tracking-[0.13em] text-white/35"><th className="px-3 py-3">Product / variation</th><th className="w-[145px] px-3 py-3">Cartons</th><th className="w-[145px] px-3 py-3">Extra qty</th><th className="w-[130px] px-3 py-3">Total qty</th><th className="w-[130px] px-3 py-3">Total weight</th></tr></thead>
+                <tbody>{formPagination.pagedItems.map((row) => <tr key={row.productId} className="border-b border-white/[0.045] last:border-0">
+                  <td className="px-3 py-3.5"><p className="text-[11px] font-medium text-white/85">{row.product?.name ?? "Product unavailable"}</p><p className="mt-1 text-[9px] text-white/40">{row.product?.variation ?? ""} · {row.product?.unitsPerCarton ?? 0} {row.product?.unit ?? "units"} / carton</p></td>
+                  <td className="px-3 py-3"><input aria-label={`${row.product?.name ?? "Product"} cartons`} type="number" min="0" step="1" value={row.cartons} onChange={(event) => updateRow(row.productId, "cartons", event.target.value)} className="h-10 w-full rounded-lg border border-white/[0.09] bg-[#020B1F] px-2.5 text-[11px] text-white outline-none focus:border-[#2563EB]/60" /></td>
+                  <td className="px-3 py-3"><input aria-label={`${row.product?.name ?? "Product"} extra quantity`} type="number" min="0" step="1" value={row.extraQuantity} onChange={(event) => updateRow(row.productId, "extraQuantity", event.target.value)} className="h-10 w-full rounded-lg border border-white/[0.09] bg-[#020B1F] px-2.5 text-[11px] text-white outline-none focus:border-[#2563EB]/60" /></td>
+                  <td className="px-3 py-3 font-mono text-[11px] font-semibold text-[#2563EB]">{row.totalQuantity}</td>
+                  <td className="px-3 py-3 font-mono text-[11px] text-white/70">{row.totalWeightKg.toFixed(3)} kg</td>
+                </tr>)}</tbody>
+              </table>
+              <TablePagination page={formPagination.page} pageCount={formPagination.pageCount} pageSize={formPagination.pageSize} totalItems={formPagination.totalItems} onPageChange={formPagination.setPage} onPageSizeChange={formPagination.setPageSize} />
+            </div>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <div className="rounded-xl border border-white/[0.07] bg-[#020B1F] px-4 py-3"><p className="text-[9px] font-semibold uppercase tracking-[0.13em] text-white/35">Total quantity</p><p className="mt-1.5 font-mono text-[16px] font-semibold text-white/85">{formatQuantity(totalQuantity)} <span className="text-[10px] font-normal text-white/40">units</span></p></div>
+              <div className="rounded-xl border border-[#2563EB]/20 bg-[#2563EB]/[0.05] px-4 py-3"><p className="text-[9px] font-semibold uppercase tracking-[0.13em] text-white/35">Total weight</p><p className="mt-1.5 font-mono text-[16px] font-semibold text-[#2563EB]">{formatWeight(totalWeightKg)} kg</p></div>
+            </div>
+          </div>
+          {error && <p role="alert" className="mt-5 rounded-xl border border-[#e58b7e]/20 bg-[#e58b7e]/[0.06] px-3.5 py-3 text-[11px] text-[#f0a297]">{error}</p>}
+          <div className="mt-7 flex flex-col-reverse justify-end gap-2 border-t border-white/[0.07] pt-5 sm:flex-row">
+            <Link to="/dashboard/purchases" className="flex h-11 items-center justify-center rounded-xl border border-white/10 px-5 text-[11px] font-medium text-white/55 transition hover:bg-white/[0.04] hover:text-white">Cancel</Link>
+            <button type="submit" disabled={saving || !storeId || !vendorName || !products.length || totalQuantity < 1} className="flex h-11 items-center justify-center gap-2 rounded-xl bg-[#2563EB] px-5 text-[11px] font-semibold text-white transition hover:bg-[#2563EB]/90 disabled:cursor-not-allowed disabled:opacity-50">{saving ? <><LoaderCircle size={14} className="animate-spin" /> Saving…</> : <><ShoppingCart size={14} /> Save &amp; submit for approval</>}</button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
+export default function Purchases() {
+  const location = useLocation();
+  const isAddPage = location.pathname === "/dashboard/purchases/new";
+  return <InventoryLayout><section className="flex-1 px-4 py-7 sm:px-7 sm:py-9 lg:px-10">{isAddPage ? <PurchaseForm /> : <PurchaseList />}</section></InventoryLayout>;
+}
