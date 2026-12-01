@@ -288,14 +288,13 @@ function PurchaseForm() {
           <div className="mt-7 border-t border-white/[0.07] pt-6">
             <div className="mb-4"><h2 className="text-[13px] font-semibold">Products purchased</h2><p className="mt-1 text-[10px] text-white/35">Totals use each product’s saved Qty per carton and gram weight.</p></div>
             <div className="overflow-x-auto rounded-xl border border-white/[0.07]">
-              <table className="w-full min-w-[760px] text-left">
-                <thead><tr className="border-b border-white/[0.07] bg-white/[0.02] text-[9px] font-semibold uppercase tracking-[0.13em] text-white/35"><th className="px-3 py-3">Product / variation</th><th className="w-[145px] px-3 py-3">Cartons</th><th className="w-[145px] px-3 py-3">Extra qty</th><th className="w-[130px] px-3 py-3">Total qty</th><th className="w-[130px] px-3 py-3">Total weight</th></tr></thead>
+              <table className="w-full min-w-[630px] text-left">
+                <thead><tr className="border-b border-white/[0.07] bg-white/[0.02] text-[9px] font-semibold uppercase tracking-[0.13em] text-white/35"><th className="px-3 py-3">Product / variation</th><th className="w-[145px] px-3 py-3">Cartons</th><th className="w-[145px] px-3 py-3">Extra qty</th><th className="w-[130px] px-3 py-3">Total qty</th></tr></thead>
                 <tbody>{formPagination.pagedItems.map((row) => <tr key={row.productId} className="border-b border-white/[0.045] last:border-0">
                   <td className="px-3 py-3.5"><p className="text-[11px] font-medium text-white/85">{row.product?.name ?? "Product unavailable"}</p><p className="mt-1 text-[9px] text-white/40">{row.product?.variation ?? ""} · {row.product?.unitsPerCarton ?? 0} {row.product?.unit ?? "units"} / carton</p></td>
                   <td className="px-3 py-3"><input aria-label={`${row.product?.name ?? "Product"} cartons`} type="number" min="0" step="1" value={row.cartons} onChange={(event) => updateRow(row.productId, "cartons", event.target.value)} className="h-10 w-full rounded-lg border border-white/[0.09] bg-[#020B1F] px-2.5 text-[11px] text-white outline-none focus:border-[#2563EB]/60" /></td>
                   <td className="px-3 py-3"><input aria-label={`${row.product?.name ?? "Product"} extra quantity`} type="number" min="0" step="1" value={row.extraQuantity} onChange={(event) => updateRow(row.productId, "extraQuantity", event.target.value)} className="h-10 w-full rounded-lg border border-white/[0.09] bg-[#020B1F] px-2.5 text-[11px] text-white outline-none focus:border-[#2563EB]/60" /></td>
                   <td className="px-3 py-3 font-mono text-[11px] font-semibold text-[#2563EB]">{row.totalQuantity}</td>
-                  <td className="px-3 py-3 font-mono text-[11px] text-white/70">{row.totalWeightKg.toFixed(3)} kg</td>
                 </tr>)}</tbody>
               </table>
               <TablePagination page={formPagination.page} pageCount={formPagination.pageCount} pageSize={formPagination.pageSize} totalItems={formPagination.totalItems} onPageChange={formPagination.setPage} onPageSizeChange={formPagination.setPageSize} />
