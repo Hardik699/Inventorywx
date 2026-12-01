@@ -26,7 +26,6 @@ const navGroups = [
     { to: "/dashboard/transfers", label: "Stock Transfer", icon: ArrowLeftRight, end: false },
     { to: "/dashboard/closing-stock", label: "Closing Stock", icon: ClipboardCheck, end: false },
     { to: "/dashboard/purchases", label: "Purchases", icon: ShoppingCart, end: false },
-    { to: "/dashboard/website-orders", label: "Website Orders", icon: ShoppingBag, end: false },
   ] },
   { label: "Settings", items: [
     { to: "/dashboard/options", label: "Manage options", icon: Settings2, end: false },
