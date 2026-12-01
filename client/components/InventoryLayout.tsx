@@ -13,11 +13,8 @@ export const welcomeAfterLoginKey = "showWelcomeAfterLogin";
 const navGroups = [
   { label: "Reports", items: [
     { to: "/dashboard/live-stock", label: "Live Stock", icon: Activity, end: false },
-    { to: "/dashboard/sales-report", label: "Sales Report", icon: BarChart3, end: false },
     { to: "/dashboard/variation-report", label: "Variation Report", icon: BarChart3, end: false },
     { to: "/dashboard/store-transactions", label: "Store Transactions", icon: ClipboardList, end: false },
-    { to: "/dashboard/website-report", label: "Website Report", icon: BarChart3, end: false },
-    { to: "/dashboard/store-in-out", label: "Store In Out", icon: FileSpreadsheet, end: false },
   ] },
   { label: "Manage", items: [
     { to: "/dashboard", label: "Overview", icon: LayoutDashboard, end: true },
