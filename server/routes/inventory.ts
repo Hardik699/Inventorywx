@@ -644,7 +644,7 @@ function duplicateProductMessage(error: unknown) {
 
 export const createProduct: RequestHandler = async (request, response) => {
   const body = request.body as Record<string, unknown>;
-  if (!body || typeof body !== "object" || !validProduct(body) || typeof body.productNumber !== "number" || !Number.isSafeInteger(body.productNumber) || body.productNumber < 1) {
+  if (!body || typeof body !== "object" || !validProduct(body)) {
     response.status(400).json({ message: "Check the product details and try again." });
     return;
   }
@@ -657,7 +657,7 @@ export const createProduct: RequestHandler = async (request, response) => {
     }
     const product: InventoryProduct = {
       productId: body.productId as string,
-      productNumber: body.productNumber as number,
+      ...(typeof body.productNumber === "number" ? { productNumber: body.productNumber } : {}),
       name: (body.name as string).trim(),
       category: (body.category as string).trim(),
       price: body.price as number,
