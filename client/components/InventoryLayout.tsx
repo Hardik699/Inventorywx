@@ -20,14 +20,12 @@ const navGroups = [
     { to: "/dashboard", label: "Overview", icon: LayoutDashboard, end: true },
     { to: "/dashboard/products", label: "Products", icon: Package, end: false },
     { to: "/dashboard/stores", label: "Stores / Warehouses", icon: Building2, end: false },
-    { to: "/dashboard/website-dashboard", label: "Website Dashboard", icon: LayoutDashboard, end: false },
     { to: "/dashboard/notifications", label: "Notifications", icon: Bell, end: false },
   ] },
   { label: "Transactions", items: [
     { to: "/dashboard/transfers", label: "Stock Transfer", icon: ArrowLeftRight, end: false },
     { to: "/dashboard/closing-stock", label: "Closing Stock", icon: ClipboardCheck, end: false },
     { to: "/dashboard/purchases", label: "Purchases", icon: ShoppingCart, end: false },
-    { to: "/dashboard/sale-data-import", label: "Sale Data Import", icon: FileSpreadsheet, end: false },
     { to: "/dashboard/website-orders", label: "Website Orders", icon: ShoppingBag, end: false },
   ] },
   { label: "Settings", items: [
