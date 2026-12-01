@@ -79,7 +79,7 @@ export default function Stores() {
         method: isAddPage ? "POST" : "PUT",
         headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
-        body: JSON.stringify(isAddPage ? { storeId, storeNumber: Number(storeNumber), name, address } : { storeNumber: storeNumber === "" ? null : Number(storeNumber), name, address }),
+        body: JSON.stringify(isAddPage ? { storeId, storeNumber: storeNumber === "" ? null : Number(storeNumber), name, address } : { storeNumber: storeNumber === "" ? null : Number(storeNumber), name, address }),
       });
       const result = await response.json() as { message?: string };
       if (response.status === 401) {
@@ -132,7 +132,7 @@ export default function Stores() {
             </div>
             <form onSubmit={saveStore} className="rounded-[20px] border border-white/[0.08] bg-[#020B1F] p-4 sm:p-7">
               <div className="mb-6 flex items-center justify-between border-b border-white/[0.07] pb-4">
-                <div><h2 className="text-[13px] font-semibold">Store/Warehouse details</h2><p className="mt-1 text-[10px] text-white/35">All fields are required.</p></div>
+                <div><h2 className="text-[13px] font-semibold">Store/Warehouse details</h2><p className="mt-1 text-[10px] text-white/35">Fields marked required must be completed.</p></div>
                 <Building2 size={18} className="text-[#2563EB]" />
               </div>
               <div className="grid gap-5 sm:grid-cols-2">
@@ -140,10 +140,10 @@ export default function Stores() {
                   <label htmlFor="storeName" className={labelClass}>Store/Warehouse name <span className="text-[#F5C15D]">*</span></label>
                   <input id="storeName" required maxLength={100} value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Papine Labs" className={inputClass} />
                 </div>
-                <div>
-                  <label htmlFor="storeNumber" className={labelClass}>Store / Warehouse pain leb id {isAddPage && <span className="text-[#F5C15D]">*</span>}</label>
-                  <input id="storeNumber" required={isAddPage} min="1" step="1" type="number" value={storeNumber} onChange={(event) => setStoreNumber(event.target.value)} placeholder="Enter a numeric Store / Warehouse pain leb id" className={inputClass} />
-                </div>
+                {!isAddPage && <div>
+                  <label htmlFor="storeNumber" className={labelClass}>Store / Warehouse number</label>
+                  <input id="storeNumber" min="1" step="1" type="number" value={storeNumber} onChange={(event) => setStoreNumber(event.target.value)} placeholder="Enter a numeric Store / Warehouse number" className={inputClass} />
+                </div>}
                 <div>
                   <label htmlFor="storeId" className={labelClass}>Store ID <span className="text-[#F5C15D]">*</span></label>
                   <input id="storeId" required maxLength={40} value={storeId} onChange={(event) => setStoreId(event.target.value)} readOnly={isEditPage} placeholder="Generating ID…" className={`${inputClass} font-mono read-only:cursor-not-allowed read-only:opacity-65`} />

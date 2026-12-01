@@ -2714,8 +2714,8 @@ function duplicateStoreMessage(error: unknown) {
 
 export const createStore: RequestHandler = async (request, response) => {
   const body = request.body as Record<string, unknown>;
-  if (!body || typeof body !== "object" || typeof body.storeId !== "string" || body.storeId.trim().length < 1 || body.storeId.trim().length > 40 || typeof body.storeNumber !== "number" || !Number.isSafeInteger(body.storeNumber) || body.storeNumber < 1 || typeof body.name !== "string" || body.name.trim().length < 1 || body.name.trim().length > 100 || typeof body.address !== "string" || body.address.trim().length < 1 || body.address.trim().length > 500) {
-    response.status(400).json({ message: "Enter a valid store name, number, ID, and address." });
+  if (!body || typeof body !== "object" || typeof body.storeId !== "string" || body.storeId.trim().length < 1 || body.storeId.trim().length > 40 || (body.storeNumber !== undefined && body.storeNumber !== null && (typeof body.storeNumber !== "number" || !Number.isSafeInteger(body.storeNumber) || body.storeNumber < 1)) || typeof body.name !== "string" || body.name.trim().length < 1 || body.name.trim().length > 100 || typeof body.address !== "string" || body.address.trim().length < 1 || body.address.trim().length > 500) {
+    response.status(400).json({ message: "Enter a valid store name, ID, and address." });
     return;
   }
   try {
@@ -2723,7 +2723,7 @@ export const createStore: RequestHandler = async (request, response) => {
     if (!context) return;
     const store: InventoryStore = {
       storeId: body.storeId.trim(),
-      storeNumber: body.storeNumber as number,
+      ...(typeof body.storeNumber === "number" ? { storeNumber: body.storeNumber } : {}),
       name: body.name.trim(),
       address: body.address.trim(),
       createdAt: new Date(),
