@@ -121,11 +121,29 @@ function PurchaseList() {
       {loading ? <div className="flex min-h-[220px] items-center justify-center rounded-[18px] border border-white/[0.07] bg-[#020B1F]"><LoaderCircle size={20} className="animate-spin text-[#2563EB]" /></div> : records.length ? (
         <>
           <div className="mb-4 flex flex-wrap items-end gap-3 rounded-[16px] border border-white/[0.07] bg-[#020B1F] p-4">
-            <label className="text-[10px] font-medium text-white/45">From date<input aria-label="Filter purchases from date" type="date" value={fromDate} max={toDate || undefined} onChange={(event) => setFromDate(event.target.value)} className={`${inputClass} mt-1.5 sm:w-52`} /></label>
-            <label className="text-[10px] font-medium text-white/45">To date<input aria-label="Filter purchases to date" type="date" value={toDate} min={fromDate || undefined} onChange={(event) => setToDate(event.target.value)} className={`${inputClass} mt-1.5 sm:w-52`} /></label>
+            <label className="block w-full text-[10px] font-medium text-white/45 sm:w-56">From date<input aria-label="Filter purchases from date" type="date" value={fromDate} max={toDate || undefined} onChange={(event) => setFromDate(event.target.value)} className={`${inputClass} mt-1.5`} /></label>
+            <label className="block w-full text-[10px] font-medium text-white/45 sm:w-56">To date<input aria-label="Filter purchases to date" type="date" value={toDate} min={fromDate || undefined} onChange={(event) => setToDate(event.target.value)} className={`${inputClass} mt-1.5`} /></label>
             {(fromDate || toDate) && <button type="button" onClick={() => { setFromDate(""); setToDate(""); }} className="h-11 rounded-xl border border-white/[0.09] px-4 text-[11px] font-medium text-white/55 transition hover:bg-white/[0.04] hover:text-white">Clear dates</button>}
           </div>
-          {filteredRecords.length ? <div className="overflow-hidden rounded-[16px] border border-white/[0.07] bg-[#020B1F]">
+          {filteredRecords.length ? <>
+          <div className="mb-4 divide-y divide-white/[0.07] overflow-hidden rounded-[16px] border border-white/[0.07] bg-[#020B1F] 2xl:hidden">
+            {purchasePagination.pagedItems.map((record) => <article key={record.purchaseId} className="p-4 sm:p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0"><p className="text-[13px] font-semibold text-white/85">Bill {record.billNumber}</p><p className="mt-1 text-[11px] text-white/55">{new Date(record.purchaseDate).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</p><p className="mt-1 break-all font-mono text-[9px] text-white/35">{record.purchaseId}</p></div>
+                <span className={`inline-flex shrink-0 rounded-full border px-2.5 py-1 text-[10px] capitalize ${statusClasses[record.status]}`}>{record.status}</span>
+              </div>
+              <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-[11px] sm:grid-cols-3">
+                <div className="min-w-0"><p className="text-[9px] font-semibold uppercase tracking-wide text-white/35">Vendor</p><p className="mt-1 break-words text-white/75">{record.vendorName}</p></div>
+                <div className="min-w-0"><p className="text-[9px] font-semibold uppercase tracking-wide text-white/35">Warehouse</p><p className="mt-1 flex items-center gap-1.5 break-words text-white/75"><MapPin size={12} className="shrink-0 text-white/30" />{record.storeName}</p></div>
+                <div><p className="text-[9px] font-semibold uppercase tracking-wide text-white/35">Total qty</p><p className="mt-1 font-mono text-[#2563EB]">{formatQuantity(record.totalQuantity)}</p></div>
+                <div><p className="text-[9px] font-semibold uppercase tracking-wide text-white/35">Weight</p><p className="mt-1 font-mono text-white/70">{formatWeight(record.totalWeightKg)} kg</p></div>
+              </div>
+              <div className="mt-4 border-t border-white/[0.06] pt-3"><p className="text-[9px] font-semibold uppercase tracking-wide text-white/35">Products</p><p className="mt-1.5 break-words text-[11px] leading-5 text-white/65">{record.items.map((item) => `${item.name} (${item.variation})`).join(", ")}</p></div>
+              <div className="mt-4 flex flex-wrap gap-2 border-t border-white/[0.06] pt-3">{record.status !== "confirmed" ? <Link to={`/dashboard/purchases/${encodeURIComponent(record.purchaseId)}/edit`} className="inline-flex h-10 items-center gap-2 rounded-lg border border-white/[0.09] px-3 text-[11px] font-medium text-white/65 transition hover:border-[#2563EB]/40 hover:text-[#2563EB]"><Edit3 size={14} />Edit</Link> : <button type="button" disabled title="Confirmed purchases affect warehouse stock and cannot be edited." className="inline-flex h-10 cursor-not-allowed items-center gap-2 rounded-lg border border-white/[0.06] px-3 text-[11px] font-medium text-white/30"><Edit3 size={14} />Edit</button>}{record.status !== "confirmed" ? <button type="button" disabled={deletingId === record.purchaseId} onClick={() => void deletePurchase(record)} className="inline-flex h-10 items-center gap-2 rounded-lg border border-white/[0.09] px-3 text-[11px] font-medium text-white/65 transition hover:border-[#e58b7e]/40 hover:text-[#f0a297] disabled:opacity-40"><Trash2 size={14} />Delete</button> : <button type="button" disabled title="Confirmed purchases affect warehouse stock and cannot be deleted." className="inline-flex h-10 cursor-not-allowed items-center gap-2 rounded-lg border border-white/[0.06] px-3 text-[11px] font-medium text-white/30"><Trash2 size={14} />Delete</button>}</div>
+            </article>)}
+            <TablePagination page={purchasePagination.page} pageCount={purchasePagination.pageCount} pageSize={purchasePagination.pageSize} totalItems={purchasePagination.totalItems} onPageChange={purchasePagination.setPage} onPageSizeChange={purchasePagination.setPageSize} />
+          </div>
+          <div className="hidden overflow-hidden rounded-[16px] border border-white/[0.07] bg-[#020B1F] 2xl:block">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[980px] text-left">
               <thead><tr className="border-b border-white/[0.07] text-[9px] font-semibold uppercase tracking-[0.14em] text-white/35"><th className="px-4 py-3.5">Date &amp; time</th><th className="px-4 py-3.5">Bill no.</th><th className="px-4 py-3.5">Vendor</th><th className="px-4 py-3.5">Warehouse</th><th className="px-4 py-3.5">Products</th><th className="px-4 py-3.5">Total qty</th><th className="px-4 py-3.5">Weight</th><th className="px-4 py-3.5">Status</th><th className="px-4 py-3.5">Actions</th></tr></thead>
@@ -143,7 +161,8 @@ function PurchaseList() {
             </table>
           </div>
           <TablePagination page={purchasePagination.page} pageCount={purchasePagination.pageCount} pageSize={purchasePagination.pageSize} totalItems={purchasePagination.totalItems} onPageChange={purchasePagination.setPage} onPageSizeChange={purchasePagination.setPageSize} />
-        </div> : <div className="rounded-[16px] border border-dashed border-white/[0.1] bg-[#020B1F]/60 px-5 py-10 text-center"><h2 className="text-[13px] font-semibold">No purchases in this date range</h2><p className="mt-2 text-[11px] text-white/40">Adjust the dates or clear the filter to see all purchases.</p></div>}
+        </div>
+        </> : <div className="rounded-[16px] border border-dashed border-white/[0.1] bg-[#020B1F]/60 px-5 py-10 text-center"><h2 className="text-[13px] font-semibold">No purchases in this date range</h2><p className="mt-2 text-[11px] text-white/40">Adjust the dates or clear the filter to see all purchases.</p></div>}
         </>
       ) : (
         <div className="flex min-h-[300px] flex-col items-center justify-center rounded-[18px] border border-dashed border-white/[0.1] bg-[#020B1F]/60 px-5 text-center">
