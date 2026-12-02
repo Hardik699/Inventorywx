@@ -54,7 +54,16 @@ function PurchaseList() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [deletingId, setDeletingId] = useState("");
-  const purchasePagination = usePagination(records);
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const startDate = fromDate ? new Date(`${fromDate}T00:00:00`) : null;
+  const endDate = toDate ? new Date(`${toDate}T00:00:00`) : null;
+  if (endDate) endDate.setDate(endDate.getDate() + 1);
+  const filteredRecords = records.filter((record) => {
+    const purchaseDate = new Date(record.purchaseDate);
+    return (!startDate || purchaseDate >= startDate) && (!endDate || purchaseDate < endDate);
+  });
+  const purchasePagination = usePagination(filteredRecords);
 
   useEffect(() => {
     let active = true;
@@ -110,7 +119,13 @@ function PurchaseList() {
       </div>
       {error && <p role="alert" className="mb-4 rounded-xl border border-[#e58b7e]/20 bg-[#e58b7e]/[0.06] px-3.5 py-3 text-[11px] text-[#f0a297]">{error}</p>}
       {loading ? <div className="flex min-h-[220px] items-center justify-center rounded-[18px] border border-white/[0.07] bg-[#020B1F]"><LoaderCircle size={20} className="animate-spin text-[#2563EB]" /></div> : records.length ? (
-        <div className="overflow-hidden rounded-[16px] border border-white/[0.07] bg-[#020B1F]">
+        <>
+          <div className="mb-4 flex flex-wrap items-end gap-3 rounded-[16px] border border-white/[0.07] bg-[#020B1F] p-4">
+            <label className="text-[10px] font-medium text-white/45">From date<input aria-label="Filter purchases from date" type="date" value={fromDate} max={toDate || undefined} onChange={(event) => setFromDate(event.target.value)} className={`${inputClass} mt-1.5 sm:w-52`} /></label>
+            <label className="text-[10px] font-medium text-white/45">To date<input aria-label="Filter purchases to date" type="date" value={toDate} min={fromDate || undefined} onChange={(event) => setToDate(event.target.value)} className={`${inputClass} mt-1.5 sm:w-52`} /></label>
+            {(fromDate || toDate) && <button type="button" onClick={() => { setFromDate(""); setToDate(""); }} className="h-11 rounded-xl border border-white/[0.09] px-4 text-[11px] font-medium text-white/55 transition hover:bg-white/[0.04] hover:text-white">Clear dates</button>}
+          </div>
+          {filteredRecords.length ? <div className="overflow-hidden rounded-[16px] border border-white/[0.07] bg-[#020B1F]">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[980px] text-left">
               <thead><tr className="border-b border-white/[0.07] text-[9px] font-semibold uppercase tracking-[0.14em] text-white/35"><th className="px-4 py-3.5">Date &amp; time</th><th className="px-4 py-3.5">Bill no.</th><th className="px-4 py-3.5">Vendor</th><th className="px-4 py-3.5">Warehouse</th><th className="px-4 py-3.5">Products</th><th className="px-4 py-3.5">Total qty</th><th className="px-4 py-3.5">Weight</th><th className="px-4 py-3.5">Status</th><th className="px-4 py-3.5">Actions</th></tr></thead>
@@ -128,7 +143,8 @@ function PurchaseList() {
             </table>
           </div>
           <TablePagination page={purchasePagination.page} pageCount={purchasePagination.pageCount} pageSize={purchasePagination.pageSize} totalItems={purchasePagination.totalItems} onPageChange={purchasePagination.setPage} onPageSizeChange={purchasePagination.setPageSize} />
-        </div>
+        </div> : <div className="rounded-[16px] border border-dashed border-white/[0.1] bg-[#020B1F]/60 px-5 py-10 text-center"><h2 className="text-[13px] font-semibold">No purchases in this date range</h2><p className="mt-2 text-[11px] text-white/40">Adjust the dates or clear the filter to see all purchases.</p></div>}
+        </>
       ) : (
         <div className="flex min-h-[300px] flex-col items-center justify-center rounded-[18px] border border-dashed border-white/[0.1] bg-[#020B1F]/60 px-5 text-center">
           <div className="mb-4 grid h-12 w-12 place-items-center rounded-2xl border border-white/[0.08] bg-white/[0.025] text-[#2563EB]"><ShoppingCart size={20} /></div>
