@@ -135,6 +135,7 @@ export default function InventoryLayout({ children }: { children: ReactNode }) {
   const roleLabel = role === "admin" ? "Administrator" : role === "store_admin" ? "Store Admin" : role === "account" ? "Account" : role === "co" ? "CO" : "Store";
   const accountLabel = userId ? `${roleLabel} · ${userId}` : roleLabel;
   const workspaceLabel = `${accountLabel}${storeName ? ` · ${storeName}` : ""}`;
+  const mobileNavPath = visibleGroups.flatMap((group) => group.items).find(({ to, end }) => end ? location.pathname === to : location.pathname === to || location.pathname.startsWith(`${to}/`))?.to ?? "";
 
   const navLinkClass = ({ isActive }: { isActive: boolean }) =>
     `flex h-10 items-center gap-3 rounded-lg px-3 text-[14px] font-medium transition-colors ${
@@ -144,7 +145,7 @@ export default function InventoryLayout({ children }: { children: ReactNode }) {
     }`;
 
   return (
-    <main data-theme={theme} className={`min-h-screen ${isLight ? "bg-white text-[#020B1F]" : "bg-[#020b1f] text-[#F1F5F9]"}`}>
+    <main data-theme={theme} className={`min-h-screen overflow-x-clip ${isLight ? "bg-white text-[#020B1F]" : "bg-[#020b1f] text-[#F1F5F9]"}`}>
       <Dialog open={welcomeUserId !== null} onOpenChange={(open) => { if (!open) setWelcomeUserId(null); }}>
         <DialogContent className="w-[calc(100%_-_2rem)] border-white/[0.08] bg-[#020B1F] text-[#F1F5F9] sm:max-w-md">
           <DialogHeader>
@@ -157,7 +158,7 @@ export default function InventoryLayout({ children }: { children: ReactNode }) {
         </DialogContent>
       </Dialog>
       <div className="flex min-h-screen">
-        <aside className={`sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r px-4 py-6 lg:flex ${isLight ? "border-[#6A7D97]/30 bg-white" : "border-[#6A7D97]/30 bg-[#020B1F]"}`}>
+        <aside className={`sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r px-4 py-6 xl:flex ${isLight ? "border-[#6A7D97]/30 bg-white" : "border-[#6A7D97]/30 bg-[#020B1F]"}`}>
           <NavLink to="/dashboard" className="flex items-center gap-3 px-2" aria-label="Stockwell dashboard">
             <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#2563EB] text-white shadow-[0_6px_18px_-6px_rgba(37,99,235,0.7)]"><Boxes size={20} strokeWidth={2.2} /></span>
             <span className="flex min-w-0 flex-col justify-center leading-none">
@@ -191,11 +192,11 @@ export default function InventoryLayout({ children }: { children: ReactNode }) {
 
         <div className="flex min-w-0 flex-1 flex-col">
           <header className={`sticky top-0 z-20 flex items-center gap-3 border-b px-4 py-3 sm:px-6 lg:px-8 ${isLight ? "border-[#6A7D97]/30 bg-white" : "border-[#6A7D97]/30 bg-[#020B1F]"}`}>
-            <NavLink to="/dashboard" className="flex shrink-0 items-center gap-2.5 lg:hidden" aria-label="Stockwell dashboard">
+            <NavLink to="/dashboard" className="flex shrink-0 items-center gap-2.5 xl:hidden" aria-label="Stockwell dashboard">
               <span className="grid h-9 w-9 place-items-center rounded-lg bg-[#2563EB] text-white"><Boxes size={16} /></span>
               <span className="hidden text-[15px] font-bold tracking-[-0.02em] sm:inline">Stockwell</span>
             </NavLink>
-            <div className="min-w-0 flex-1 lg:flex-none">
+            <div className="min-w-0 flex-1 xl:flex-none">
               <h1 className="truncate text-[16px] font-semibold tracking-[-0.02em] lg:text-[18px]">{title}</h1>
               <p className={`truncate text-[12px] lg:text-[13px] ${isLight ? "text-[#6A7D97]" : "text-[#6A7D97]"}`}>{workspaceLabel}</p>
             </div>
@@ -204,12 +205,18 @@ export default function InventoryLayout({ children }: { children: ReactNode }) {
               {authorized && lastStockUpdate && <div className={`hidden h-9 items-center gap-2 rounded-lg border px-3 text-[12px] md:inline-flex ${isLight ? "border-[#6A7D97]/30 bg-white text-[#020B1F]" : "border-[#6A7D97]/30 bg-[#020B1F] text-[#F1F5F9]"}`}><span className="text-[#6A7D97]">Last stock update</span><span className="font-semibold tabular-nums">{formatLastStockUpdate(lastStockUpdate)}</span></div>}
               {role === "admin" && <NavLink to="/dashboard/notifications" aria-label={`Notifications${pendingCount ? `, ${pendingCount} pending` : ""}`} title="Notifications" className={`relative inline-flex h-9 w-9 items-center justify-center rounded-lg border transition-colors ${isLight ? "border-[#6A7D97]/30 bg-white text-[#020B1F] hover:bg-[#F1F5F9]" : "border-[#6A7D97]/30 bg-[#020B1F] text-[#F1F5F9] hover:bg-white/[0.06]"}`}><Bell size={16} className={ringing ? "animate-bounce" : ""} />{pendingCount > 0 && <span className="absolute -right-1.5 -top-1.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[#e58b7e] px-1 text-[10px] font-semibold leading-none text-white">{pendingCount}</span>}</NavLink>}
               <button type="button" onClick={toggleTheme} aria-label={`Switch to ${isLight ? "dark" : "light"} mode`} title={`Switch to ${isLight ? "dark" : "light"} mode`} className={`inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-[14px] font-medium transition-colors ${isLight ? "border-[#6A7D97]/30 bg-white text-[#020B1F] hover:bg-[#F1F5F9]" : "border-[#6A7D97]/30 bg-[#020B1F] text-[#F1F5F9] hover:bg-[#020B1F]"}`}>{isLight ? <Moon size={16} /> : <Sun size={16} />}<span className="hidden sm:inline">{isLight ? "Dark" : "Light"}</span></button>
-              <button type="button" onClick={signOut} className={`inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-[14px] font-medium transition-colors lg:hidden ${isLight ? "border-[#6A7D97]/30 bg-white text-[#020B1F] hover:bg-[#F1F5F9]" : "border-[#6A7D97]/30 bg-[#020B1F] text-[#F1F5F9] hover:bg-[#020B1F]"}`}><LogOut size={16} /><span className="hidden sm:inline">Sign out</span></button>
+              <button type="button" onClick={signOut} className={`inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-[14px] font-medium transition-colors xl:hidden ${isLight ? "border-[#6A7D97]/30 bg-white text-[#020B1F] hover:bg-[#F1F5F9]" : "border-[#6A7D97]/30 bg-[#020B1F] text-[#F1F5F9] hover:bg-[#020B1F]"}`}><LogOut size={16} /><span className="hidden sm:inline">Sign out</span></button>
             </div>
           </header>
 
-          <nav className={`flex snap-x gap-2 overflow-x-auto border-b px-4 py-2 lg:hidden ${isLight ? "border-[#6A7D97]/30 bg-white" : "border-[#6A7D97]/30 bg-[#020B1F]"}`}>
-            {visibleGroups.flatMap((group) => group.items).map(({ to, label, icon: Icon, end }) => <NavLink key={to} to={to} end={end} className={({ isActive }) => `flex h-10 shrink-0 snap-start items-center gap-2 rounded-lg px-3.5 text-[14px] font-medium whitespace-nowrap transition-colors ${isActive ? isLight ? "bg-[#2563EB]/10 text-[#2563EB]" : "bg-[#2563EB]/20 text-[#2563EB]" : isLight ? "text-[#020B1F] hover:bg-[#F1F5F9]" : "text-[#F1F5F9] hover:bg-white/[0.06]"}`}><Icon size={16} />{label}</NavLink>)}
+          <nav aria-label="Mobile navigation" className={`border-b px-4 py-3 xl:hidden ${isLight ? "border-[#6A7D97]/30 bg-white" : "border-[#6A7D97]/30 bg-[#020B1F]"}`}>
+            <label className="flex items-center gap-3">
+              <span className="shrink-0 text-[12px] font-medium text-[#6A7D97]">Go to</span>
+              <select aria-label="Navigate to page" value={mobileNavPath} onChange={(event) => navigate(event.target.value)} className={`h-10 min-w-0 flex-1 rounded-lg border px-3 text-[14px] font-medium outline-none focus:border-[#2563EB]/60 ${isLight ? "border-[#6A7D97]/30 bg-white text-[#020B1F]" : "border-[#6A7D97]/30 bg-[#020B1F] text-[#F1F5F9]"}`}>
+                {!mobileNavPath && <option value="">Choose a page</option>}
+                {visibleGroups.map((group) => <optgroup key={group.label} label={group.label}>{group.items.map(({ to, label }) => <option key={to} value={to}>{label}</option>)}</optgroup>)}
+              </select>
+            </label>
           </nav>
 
           <div className="min-w-0 flex-1">{children}</div>

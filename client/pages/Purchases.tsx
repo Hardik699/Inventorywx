@@ -373,17 +373,29 @@ function PurchaseForm() {
           {!products.length && <p className="mt-5 rounded-xl border border-[#F5C15D]/20 bg-[#F5C15D]/[0.06] px-3.5 py-3 text-[11px] text-[#F5C15D]">No products are enabled for templates yet.</p>}
           <div className="mt-7 border-t border-white/[0.07] pt-6">
             <div className="mb-4 flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-[13px] font-semibold">Products purchased</h2><p className="mt-1 text-[10px] text-white/35">Totals use each product’s saved Qty per carton and gram weight.</p></div><label className="w-full text-[10px] font-medium text-white/45 sm:w-56">Category<select aria-label="Filter products by category" value={selectedCategory} onChange={(event) => setSelectedCategory(event.target.value)} className={`${inputClass} mt-1.5 appearance-none`}><option value="">All categories</option>{categories.map((category) => <option key={category} value={category}>{category}</option>)}</select></label></div>
-            <div className="overflow-x-auto rounded-xl border border-white/[0.07]">
-              <table className="w-full min-w-[630px] text-left">
-                <thead><tr className="border-b border-white/[0.07] bg-white/[0.02] text-[9px] font-semibold uppercase tracking-[0.13em] text-white/35"><th className="px-3 py-3">Product / variation</th><th className="w-[145px] px-3 py-3">Cartons</th><th className="w-[145px] px-3 py-3">Extra qty</th><th className="w-[130px] px-3 py-3">Total qty</th></tr></thead>
-                <tbody>{formPagination.pagedItems.map((row) => <tr key={row.productId} className="border-b border-white/[0.045] last:border-0">
-                  <td className="px-3 py-3.5"><p className="text-[11px] font-medium text-white/85">{row.product?.name ?? "Product unavailable"}</p><p className="mt-1 text-[9px] text-white/40">{row.product?.variation ?? ""} · {row.product?.unitsPerCarton ?? 0} {row.product?.unit ?? "units"} / carton</p></td>
-                  <td className="px-3 py-3"><input aria-label={`${row.product?.name ?? "Product"} cartons`} type="number" min="0" step="1" value={row.cartons} onChange={(event) => updateRow(row.productId, "cartons", event.target.value)} className="h-10 w-full rounded-lg border border-white/[0.09] bg-[#020B1F] px-2.5 text-[11px] text-white outline-none focus:border-[#2563EB]/60" /></td>
-                  <td className="px-3 py-3"><input aria-label={`${row.product?.name ?? "Product"} extra quantity`} type="number" min="0" step="1" value={row.extraQuantity} onChange={(event) => updateRow(row.productId, "extraQuantity", event.target.value)} className="h-10 w-full rounded-lg border border-white/[0.09] bg-[#020B1F] px-2.5 text-[11px] text-white outline-none focus:border-[#2563EB]/60" /></td>
-                  <td className="px-3 py-3 font-mono text-[11px] font-semibold text-[#2563EB]">{row.totalQuantity}</td>
-                </tr>)}</tbody>
-              </table>
-              <TablePagination page={formPagination.page} pageCount={formPagination.pageCount} pageSize={formPagination.pageSize} totalItems={formPagination.totalItems} onPageChange={formPagination.setPage} onPageSizeChange={formPagination.setPageSize} />
+            <div className="overflow-hidden rounded-xl border border-white/[0.07]">
+              <div className="divide-y divide-white/[0.07] sm:hidden">
+                {formPagination.pagedItems.map((row) => <article key={row.productId} className="p-3.5">
+                  <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="text-[12px] font-medium text-white/85">{row.product?.name ?? "Product unavailable"}</p><p className="mt-1 text-[10px] leading-4 text-white/45">{row.product?.variation ?? ""} · {row.product?.unitsPerCarton ?? 0} {row.product?.unit ?? "units"} / carton</p></div><p className="shrink-0 text-right"><span className="block text-[9px] uppercase tracking-wide text-white/35">Total qty</span><span className="mt-1 block font-mono text-[12px] font-semibold text-[#2563EB]">{row.totalQuantity}</span></p></div>
+                  <div className="mt-3 grid grid-cols-2 gap-3">
+                    <label className="text-[10px] font-medium text-white/50">Cartons<input aria-label={`${row.product?.name ?? "Product"} cartons`} type="number" min="0" step="1" value={row.cartons} onChange={(event) => updateRow(row.productId, "cartons", event.target.value)} className={`${inputClass} mt-1 h-10`} /></label>
+                    <label className="text-[10px] font-medium text-white/50">Extra qty<input aria-label={`${row.product?.name ?? "Product"} extra quantity`} type="number" min="0" step="1" value={row.extraQuantity} onChange={(event) => updateRow(row.productId, "extraQuantity", event.target.value)} className={`${inputClass} mt-1 h-10`} /></label>
+                  </div>
+                </article>)}
+                <TablePagination page={formPagination.page} pageCount={formPagination.pageCount} pageSize={formPagination.pageSize} totalItems={formPagination.totalItems} onPageChange={formPagination.setPage} onPageSizeChange={formPagination.setPageSize} />
+              </div>
+              <div className="hidden overflow-x-auto sm:block">
+                <table className="w-full min-w-[630px] text-left">
+                  <thead><tr className="border-b border-white/[0.07] bg-white/[0.02] text-[9px] font-semibold uppercase tracking-[0.13em] text-white/35"><th className="px-3 py-3">Product / variation</th><th className="w-[145px] px-3 py-3">Cartons</th><th className="w-[145px] px-3 py-3">Extra qty</th><th className="w-[130px] px-3 py-3">Total qty</th></tr></thead>
+                  <tbody>{formPagination.pagedItems.map((row) => <tr key={row.productId} className="border-b border-white/[0.045] last:border-0">
+                    <td className="px-3 py-3.5"><p className="text-[11px] font-medium text-white/85">{row.product?.name ?? "Product unavailable"}</p><p className="mt-1 text-[9px] text-white/40">{row.product?.variation ?? ""} · {row.product?.unitsPerCarton ?? 0} {row.product?.unit ?? "units"} / carton</p></td>
+                    <td className="px-3 py-3"><input aria-label={`${row.product?.name ?? "Product"} cartons`} type="number" min="0" step="1" value={row.cartons} onChange={(event) => updateRow(row.productId, "cartons", event.target.value)} className="h-10 w-full rounded-lg border border-white/[0.09] bg-[#020B1F] px-2.5 text-[11px] text-white outline-none focus:border-[#2563EB]/60" /></td>
+                    <td className="px-3 py-3"><input aria-label={`${row.product?.name ?? "Product"} extra quantity`} type="number" min="0" step="1" value={row.extraQuantity} onChange={(event) => updateRow(row.productId, "extraQuantity", event.target.value)} className="h-10 w-full rounded-lg border border-white/[0.09] bg-[#020B1F] px-2.5 text-[11px] text-white outline-none focus:border-[#2563EB]/60" /></td>
+                    <td className="px-3 py-3 font-mono text-[11px] font-semibold text-[#2563EB]">{row.totalQuantity}</td>
+                  </tr>)}</tbody>
+                </table>
+                <TablePagination page={formPagination.page} pageCount={formPagination.pageCount} pageSize={formPagination.pageSize} totalItems={formPagination.totalItems} onPageChange={formPagination.setPage} onPageSizeChange={formPagination.setPageSize} />
+              </div>
             </div>
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               <div className="rounded-xl border border-white/[0.07] bg-[#020B1F] px-4 py-3"><p className="text-[9px] font-semibold uppercase tracking-[0.13em] text-white/35">Total quantity</p><p className="mt-1.5 font-mono text-[16px] font-semibold text-white/85">{formatQuantity(totalQuantity)} <span className="text-[10px] font-normal text-white/40">units</span></p></div>
