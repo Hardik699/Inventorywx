@@ -6,7 +6,7 @@ import { confirmWithPassword } from "@/components/DeletePasswordGate";
 import { TablePagination, usePagination } from "@/components/TablePagination";
 
 type Store = { storeId: string; name: string };
-type Product = { productId: string; name: string; variation: string; unitsPerCarton: number; unit: string; weightGrams: number; addToTemplate?: boolean };
+type Product = { productId: string; name: string; category: string; variation: string; unitsPerCarton: number; unit: string; weightGrams: number; addToTemplate?: boolean };
 type Option = { kind: string; value: string };
 type PurchaseLine = { productId: string; name: string; variation: string; cartons: number; extraQuantity: number; totalQuantity: number; totalWeightKg: number };
 type PurchaseRecord = {
@@ -149,6 +149,7 @@ function PurchaseForm() {
   const purchaseId = isEditPage ? decodeURIComponent(purchasePathParts[purchasePathParts.length - 2] ?? "") : "";
   const [stores, setStores] = useState<Store[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [selectedCategory, setSelectedCategory] = useState("");
   const [vendors, setVendors] = useState<string[]>([]);
   const [lockedStoreId, setLockedStoreId] = useState("");
   const [storeId, setStoreId] = useState("");
@@ -226,7 +227,9 @@ function PurchaseForm() {
   }), [rows, productsById]);
   const totalQuantity = calculatedRows.reduce((total, row) => total + row.totalQuantity, 0);
   const totalWeightKg = calculatedRows.reduce((total, row) => total + row.totalWeightKg, 0);
-  const formPagination = usePagination(calculatedRows);
+  const categories = [...new Set(products.map((product) => product.category).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const visibleRows = calculatedRows.filter(({ product }) => !selectedCategory || product?.category === selectedCategory);
+  const formPagination = usePagination(visibleRows);
 
   function updateRow(productId: string, field: "cartons" | "extraQuantity", value: string) {
     setRows((current) => current.map((row) => row.productId === productId ? { ...row, [field]: value } : row));
@@ -334,7 +337,7 @@ function PurchaseForm() {
           </div>
           {!products.length && <p className="mt-5 rounded-xl border border-[#F5C15D]/20 bg-[#F5C15D]/[0.06] px-3.5 py-3 text-[11px] text-[#F5C15D]">No products are enabled for templates yet.</p>}
           <div className="mt-7 border-t border-white/[0.07] pt-6">
-            <div className="mb-4"><h2 className="text-[13px] font-semibold">Products purchased</h2><p className="mt-1 text-[10px] text-white/35">Totals use each product’s saved Qty per carton and gram weight.</p></div>
+            <div className="mb-4 flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-[13px] font-semibold">Products purchased</h2><p className="mt-1 text-[10px] text-white/35">Totals use each product’s saved Qty per carton and gram weight.</p></div><label className="w-full text-[10px] font-medium text-white/45 sm:w-56">Category<select aria-label="Filter products by category" value={selectedCategory} onChange={(event) => setSelectedCategory(event.target.value)} className={`${inputClass} mt-1.5 appearance-none`}><option value="">All categories</option>{categories.map((category) => <option key={category} value={category}>{category}</option>)}</select></label></div>
             <div className="overflow-x-auto rounded-xl border border-white/[0.07]">
               <table className="w-full min-w-[630px] text-left">
                 <thead><tr className="border-b border-white/[0.07] bg-white/[0.02] text-[9px] font-semibold uppercase tracking-[0.13em] text-white/35"><th className="px-3 py-3">Product / variation</th><th className="w-[145px] px-3 py-3">Cartons</th><th className="w-[145px] px-3 py-3">Extra qty</th><th className="w-[130px] px-3 py-3">Total qty</th></tr></thead>
