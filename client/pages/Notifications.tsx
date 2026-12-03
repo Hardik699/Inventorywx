@@ -27,6 +27,29 @@ type PendingPurchase = {
   totalWeightKg: number;
   status: "pending" | "confirmed" | "rejected";
 };
+type PurchaseImage = { imageId: string; purchaseId: string; fileName: string; mimeType: string; size: number; createdAt: string };
+
+function PurchaseImages({ purchaseId }: { purchaseId: string }) {
+  const [images, setImages] = useState<PurchaseImage[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    void fetch(`/api/inventory/purchases/${encodeURIComponent(purchaseId)}/images`, { credentials: "same-origin" })
+      .then((response) => response.ok ? response.json() as Promise<PurchaseImage[]> : [])
+      .then((result) => { if (active) setImages(result); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [purchaseId]);
+
+  if (!images.length) return null;
+  return <div className="mt-4 grid grid-cols-2 gap-3 border-t border-white/[0.07] pt-4 sm:grid-cols-3 lg:grid-cols-4">{images.map((image) => {
+    const imageUrl = `/api/inventory/purchases/${encodeURIComponent(purchaseId)}/images/${encodeURIComponent(image.imageId)}`;
+    return <a key={image.imageId} href={imageUrl} target="_blank" rel="noreferrer" className="overflow-hidden rounded-xl border border-white/[0.07] bg-[#020B1F]">
+      <img src={imageUrl} alt={image.fileName} loading="lazy" className="h-32 w-full object-cover" />
+      <span className="block truncate px-3 py-2 text-[10px] text-white/60" title={image.fileName}>{image.fileName}</span>
+    </a>;
+  })}</div>;
+}
 
 export default function Notifications() {
   const navigate = useNavigate();
@@ -148,6 +171,7 @@ export default function Notifications() {
                 <p className={`max-w-[700px] break-words text-[10px] leading-5 ${muted}`}>{purchase.items.map((item) => `${item.name} (${item.variation}): ${item.totalQuantity}`).join(" · ")}</p>
                 <p className="shrink-0 font-mono text-[10px] text-[#2563EB]">{purchase.totalQuantity} units · {purchase.totalWeightKg.toFixed(3)} kg</p>
               </div>
+              <PurchaseImages purchaseId={purchase.purchaseId} />
             </article>)}
             {records.map((record) => <article key={record.closingStockId} className={`rounded-[16px] border p-4 sm:p-5 ${surface}`}>
               <div className="flex flex-wrap items-start justify-between gap-4">

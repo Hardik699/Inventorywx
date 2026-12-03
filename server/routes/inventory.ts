@@ -179,6 +179,16 @@ type InventoryPurchase = {
   reviewedAt?: Date;
   createdAt: Date;
 };
+type PurchaseImage = {
+  imageId: string;
+  purchaseId: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  data: Binary;
+  createdAt: Date;
+};
+type PurchaseImageSummary = Omit<PurchaseImage, "data">;
 
 type PurchaseSubmission = {
   storeId: string;
@@ -493,6 +503,8 @@ async function getInventoryDatabase() {
       database.collection<InventoryClosingStock>("closingStocks").createIndex({ storeId: 1, closingDate: -1, createdAt: -1 }),
       database.collection<InventoryPurchase>("purchases").createIndex({ purchaseId: 1 }, { unique: true }),
       database.collection<InventoryPurchase>("purchases").createIndex({ storeId: 1, status: 1, purchaseDate: 1 }),
+      database.collection<PurchaseImage>("purchaseImages").createIndex({ imageId: 1 }, { unique: true }),
+      database.collection<PurchaseImage>("purchaseImages").createIndex({ purchaseId: 1, createdAt: 1 }),
       database.collection<AuditLogRecord>("auditLogs").createIndex({ entityId: 1, createdAt: -1 }),
       database.collection<AuditLogRecord>("auditLogs").createIndex({ createdAt: -1 }),
     ]);
@@ -544,6 +556,10 @@ function canViewTransfer(user: { role: string; storeId?: string }, transfer: Pic
 
 function canChangeTransfer(user: { role: string; storeId?: string }, transfer: Pick<InventoryTransfer, "fromStoreId">) {
   return user.role === "admin" || (user.role === "store_admin" && transfer.fromStoreId === user.storeId);
+}
+
+function canAccessPurchase(user: { role: string; storeId?: string }, purchase: Pick<InventoryPurchase, "storeId">) {
+  return user.role === "admin" || purchase.storeId === user.storeId;
 }
 
 type AuditLogAction =
@@ -2685,7 +2701,122 @@ export const deletePurchase: RequestHandler = async (request, response) => {
       response.status(409).json({ message: "This purchase has already been reviewed." });
       return;
     }
+    await context.database.collection<PurchaseImage>("purchaseImages").deleteMany({ purchaseId: requestedPurchaseId });
     response.status(200).json({ message: "Purchase deleted." });
+  } catch {
+    handleDatabaseError(response);
+  }
+};
+
+export const listPurchaseImages: RequestHandler = async (request, response) => {
+  const requestedPurchaseId = request.params.purchaseId;
+  if (typeof requestedPurchaseId !== "string" || !/^PUR-\d{4}-[A-F0-9]{12}$/.test(requestedPurchaseId)) {
+    response.status(400).json({ message: "Choose a valid purchase." });
+    return;
+  }
+  try {
+    const context = await authorize(request, response, ["admin", "store_admin", "store"]);
+    if (!context) return;
+    const purchase = await context.database.collection<InventoryPurchase>("purchases").findOne({ purchaseId: requestedPurchaseId }, { projection: { _id: 0, storeId: 1 } });
+    if (!purchase) {
+      response.status(404).json({ message: "Purchase record not found." });
+      return;
+    }
+    if (!canAccessPurchase(context.user, purchase)) {
+      response.status(403).json({ message: "This purchase is outside your assigned warehouse." });
+      return;
+    }
+    const images = await context.database.collection<PurchaseImage>("purchaseImages").find({ purchaseId: requestedPurchaseId }, { projection: { _id: 0, data: 0 } }).sort({ createdAt: 1 }).toArray();
+    response.status(200).json(images);
+  } catch {
+    handleDatabaseError(response);
+  }
+};
+
+export const uploadPurchaseImage: RequestHandler = async (request, response) => {
+  const requestedPurchaseId = request.params.purchaseId;
+  const fileNameValue = request.query.fileName;
+  const fileName = typeof fileNameValue === "string" ? fileNameValue.trim().slice(0, 255) : "";
+  const mimeType = (request.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
+  if (typeof requestedPurchaseId !== "string" || !/^PUR-\d{4}-[A-F0-9]{12}$/.test(requestedPurchaseId) || !fileName || !mimeType.startsWith("image/") || !Buffer.isBuffer(request.body) || request.body.length === 0) {
+    response.status(400).json({ message: "Choose a valid image file." });
+    return;
+  }
+  try {
+    const context = await authorize(request, response, ["admin", "store_admin", "store"]);
+    if (!context) return;
+    const purchase = await context.database.collection<InventoryPurchase>("purchases").findOne({ purchaseId: requestedPurchaseId }, { projection: { _id: 0, storeId: 1 } });
+    if (!purchase) {
+      response.status(404).json({ message: "Purchase record not found." });
+      return;
+    }
+    if (!canAccessPurchase(context.user, purchase)) {
+      response.status(403).json({ message: "This purchase is outside your assigned warehouse." });
+      return;
+    }
+    const summary: PurchaseImageSummary = { imageId: imageId(), purchaseId: requestedPurchaseId, fileName, mimeType, size: request.body.length, createdAt: new Date() };
+    await context.database.collection<PurchaseImage>("purchaseImages").insertOne({ ...summary, data: new Binary(request.body) });
+    response.status(201).json(summary);
+  } catch {
+    handleDatabaseError(response);
+  }
+};
+
+export const getPurchaseImage: RequestHandler = async (request, response) => {
+  const requestedPurchaseId = request.params.purchaseId;
+  if (typeof requestedPurchaseId !== "string" || !/^PUR-\d{4}-[A-F0-9]{12}$/.test(requestedPurchaseId)) {
+    response.status(400).json({ message: "Choose a valid purchase." });
+    return;
+  }
+  try {
+    const context = await authorize(request, response, ["admin", "store_admin", "store"]);
+    if (!context) return;
+    const purchase = await context.database.collection<InventoryPurchase>("purchases").findOne({ purchaseId: requestedPurchaseId }, { projection: { _id: 0, storeId: 1 } });
+    if (!purchase) {
+      response.status(404).json({ message: "Purchase record not found." });
+      return;
+    }
+    if (!canAccessPurchase(context.user, purchase)) {
+      response.status(403).json({ message: "This purchase is outside your assigned warehouse." });
+      return;
+    }
+    const image = await context.database.collection<PurchaseImage>("purchaseImages").findOne({ purchaseId: requestedPurchaseId, imageId: request.params.imageId });
+    if (!image) {
+      response.status(404).json({ message: "Image not found." });
+      return;
+    }
+    response.setHeader("Content-Type", image.mimeType);
+    response.setHeader("Cache-Control", "private, max-age=3600");
+    response.status(200).send(Buffer.from(image.data.buffer).subarray(0, image.data.length()));
+  } catch {
+    handleDatabaseError(response);
+  }
+};
+
+export const deletePurchaseImage: RequestHandler = async (request, response) => {
+  const requestedPurchaseId = request.params.purchaseId;
+  if (typeof requestedPurchaseId !== "string" || !/^PUR-\d{4}-[A-F0-9]{12}$/.test(requestedPurchaseId)) {
+    response.status(400).json({ message: "Choose a valid purchase." });
+    return;
+  }
+  try {
+    const context = await authorize(request, response, ["admin", "store_admin", "store"]);
+    if (!context) return;
+    const purchase = await context.database.collection<InventoryPurchase>("purchases").findOne({ purchaseId: requestedPurchaseId }, { projection: { _id: 0, storeId: 1 } });
+    if (!purchase) {
+      response.status(404).json({ message: "Purchase record not found." });
+      return;
+    }
+    if (!canAccessPurchase(context.user, purchase)) {
+      response.status(403).json({ message: "This purchase is outside your assigned warehouse." });
+      return;
+    }
+    const result = await context.database.collection<PurchaseImage>("purchaseImages").deleteOne({ purchaseId: requestedPurchaseId, imageId: request.params.imageId });
+    if (!result.deletedCount) {
+      response.status(404).json({ message: "Image not found." });
+      return;
+    }
+    response.status(200).json({ message: "Image deleted." });
   } catch {
     handleDatabaseError(response);
   }

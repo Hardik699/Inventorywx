@@ -4,6 +4,8 @@ import { ArrowLeft, CalendarClock, CirclePlus, Edit3, LoaderCircle, MapPin, Plus
 import InventoryLayout from "@/components/InventoryLayout";
 import { confirmWithPassword } from "@/components/DeletePasswordGate";
 import { TablePagination, usePagination } from "@/components/TablePagination";
+import ImageAttachmentPicker from "@/components/ImageAttachmentPicker";
+import { uploadImageFiles } from "@/lib/imageUpload";
 
 type Store = { storeId: string; name: string };
 type Product = { productId: string; name: string; category: string; variation: string; unitsPerCarton: number; unit: string; weightGrams: number; addToTemplate?: boolean };
@@ -195,6 +197,7 @@ function PurchaseForm() {
   const [purchaseDate, setPurchaseDate] = useState(currentLocalDateTime);
   const purchaseDateInputRef = useRef<HTMLInputElement>(null);
   const [rows, setRows] = useState<DraftRow[]>([]);
+  const [pendingImages, setPendingImages] = useState<File[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -316,12 +319,15 @@ function PurchaseForm() {
           items: rows.map((row) => ({ productId: row.productId, cartons: quantityValue(row.cartons), extraQuantity: quantityValue(row.extraQuantity) })),
         }),
       });
-      const result = await response.json() as { message?: string };
+      const result = await response.json() as { message?: string; purchaseId?: string };
       if (response.status === 401) {
         navigate("/", { replace: true });
         return;
       }
       if (!response.ok) throw new Error(result.message ?? "Couldn't save the purchase.");
+      const savedPurchaseId = isEditPage ? purchaseId : result.purchaseId!;
+      const failedImages = await uploadImageFiles(`/api/inventory/purchases/${encodeURIComponent(savedPurchaseId)}/images`, pendingImages);
+      if (failedImages.length) window.alert(`Purchase saved, but these images could not be uploaded: ${failedImages.join(", ")}`);
       navigate("/dashboard/purchases", { replace: true });
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "Couldn't save the purchase.");
@@ -402,6 +408,7 @@ function PurchaseForm() {
               <div className="rounded-xl border border-[#2563EB]/20 bg-[#2563EB]/[0.05] px-4 py-3"><p className="text-[9px] font-semibold uppercase tracking-[0.13em] text-white/35">Total weight</p><p className="mt-1.5 font-mono text-[16px] font-semibold text-[#2563EB]">{formatWeight(totalWeightKg)} kg</p></div>
             </div>
           </div>
+          <ImageAttachmentPicker files={pendingImages} onChange={setPendingImages} disabled={saving} />
           {error && <p role="alert" className="mt-5 rounded-xl border border-[#e58b7e]/20 bg-[#e58b7e]/[0.06] px-3.5 py-3 text-[11px] text-[#f0a297]">{error}</p>}
           <div className="mt-7 flex flex-col-reverse justify-end gap-2 border-t border-white/[0.07] pt-5 sm:flex-row">
             <Link to="/dashboard/purchases" className="flex h-11 items-center justify-center rounded-xl border border-white/10 px-5 text-[11px] font-medium text-white/55 transition hover:bg-white/[0.04] hover:text-white">Cancel</Link>
