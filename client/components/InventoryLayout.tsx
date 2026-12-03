@@ -105,6 +105,11 @@ export default function InventoryLayout({ children }: { children: ReactNode }) {
             setStoreName(stores.find((store) => store.storeId === user.storeId)?.name ?? "");
           }
         }
+        const defaultPath = userRole === "account" ? "/dashboard/sales-report" : "/dashboard/live-stock";
+        if (location.pathname === "/dashboard") {
+          navigate(defaultPath, { replace: true });
+          return;
+        }
         const canAccessPath = userRole === "admin" ||
           (userRole === "store_admin" && ["/dashboard/closing-stock", "/dashboard/transfers", "/dashboard/live-stock", "/dashboard/purchases"].some((path) => location.pathname.startsWith(path))) ||
           (userRole === "account" && ["/dashboard/sale-data-import", "/dashboard/sales-report"].includes(location.pathname)) ||
@@ -112,7 +117,7 @@ export default function InventoryLayout({ children }: { children: ReactNode }) {
           (userRole === "co" && location.pathname.startsWith("/dashboard/website-report/")) ||
           (userRole === "store" && (location.pathname === "/dashboard" || location.pathname === "/dashboard/live-stock" || location.pathname.startsWith("/dashboard/closing-stock") || /^\/dashboard\/transfers(\/(?!new$)[^/]+)?$/.test(location.pathname)));
         if (!canAccessPath) {
-          navigate(userRole === "account" ? "/dashboard/sales-report" : userRole === "store" || userRole === "co" ? "/dashboard" : "/dashboard/closing-stock", { replace: true });
+          navigate(defaultPath, { replace: true });
           return;
         }
         setAuthorized(true);
