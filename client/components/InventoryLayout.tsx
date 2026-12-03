@@ -125,6 +125,28 @@ export default function InventoryLayout({ children }: { children: ReactNode }) {
     navigate("/", { replace: true });
   }
 
+  useEffect(() => {
+    if (!authorized) return;
+
+    let timeoutId: number;
+    const resetInactivityTimer = () => {
+      window.clearTimeout(timeoutId);
+      timeoutId = window.setTimeout(() => {
+        void fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" })
+          .catch(() => null)
+          .finally(() => navigate("/", { replace: true }));
+      }, 10 * 60 * 1000);
+    };
+    const activityEvents = ["pointerdown", "keydown", "scroll", "touchstart", "mousemove"] as const;
+    activityEvents.forEach((event) => window.addEventListener(event, resetInactivityTimer, { passive: true }));
+    resetInactivityTimer();
+
+    return () => {
+      window.clearTimeout(timeoutId);
+      activityEvents.forEach((event) => window.removeEventListener(event, resetInactivityTimer));
+    };
+  }, [authorized, navigate]);
+
   if (!authorized) return <main className={`flex min-h-screen items-center justify-center ${isLight ? "bg-[#F1F5F9]" : "bg-[#020b1f]"}`}><DashboardLoader className="min-h-screen" /></main>;
 
   const allowedPaths = role === "admin" ? null : role === "store_admin" ? ["/dashboard/closing-stock", "/dashboard/transfers", "/dashboard/live-stock", "/dashboard/purchases"] : role === "account" ? ["/dashboard/sale-data-import", "/dashboard/sales-report"] : role === "co" ? ["/dashboard", "/dashboard/live-stock", "/dashboard/sales-report", "/dashboard/website-orders", "/dashboard/website-report", "/dashboard/website-dashboard", "/dashboard/store-in-out"] : ["/dashboard", "/dashboard/closing-stock", "/dashboard/live-stock", "/dashboard/transfers"];
