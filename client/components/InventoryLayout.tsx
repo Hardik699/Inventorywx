@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Activity, ArrowLeftRight, BarChart3, Bell, Boxes, Building2, ClipboardCheck, ClipboardList, FileSpreadsheet, History, LayoutDashboard, LogOut, Moon, Package, Settings2, ShieldCheck, ShoppingBag, ShoppingCart, Sun, Users, VolumeX } from "lucide-react";
+import { Activity, ArrowLeftRight, BarChart3, Bell, Boxes, Building2, ClipboardCheck, ClipboardList, FileSpreadsheet, History, LogOut, Moon, Package, Settings2, ShieldCheck, ShoppingBag, ShoppingCart, Sun, Users, VolumeX } from "lucide-react";
 import DashboardLoader from "@/components/DashboardLoader";
 import { useDashboardTheme } from "@/components/InventoryTheme";
 import { formatLastStockUpdate, lastStockUpdateChangedEvent, type LastStockUpdate } from "@/lib/lastStockUpdate";
@@ -17,7 +17,6 @@ const navGroups = [
     { to: "/dashboard/store-transactions", label: "Store Transactions", icon: ClipboardList, end: false },
   ] },
   { label: "Manage", items: [
-    { to: "/dashboard", label: "Overview", icon: LayoutDashboard, end: true },
     { to: "/dashboard/products", label: "Products", icon: Package, end: false },
     { to: "/dashboard/stores", label: "Stores / Warehouses", icon: Building2, end: false },
     { to: "/dashboard/notifications", label: "Notifications", icon: Bell, end: false },
