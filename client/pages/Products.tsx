@@ -90,6 +90,10 @@ function formatAuditValue(value: unknown) {
   return String(value);
 }
 
+function isWeightUnit(unit: string) {
+  return ["g", "gm", "gms", "gram", "grams", "kg", "kgs", "kilogram", "kilograms"].includes(unit.trim().toLowerCase());
+}
+
 function OptionSelect({
   kind,
   value,
@@ -325,14 +329,14 @@ export default function Products() {
                 {!isAddPage && <OptionSelect kind="unit" value={draft.unit} options={options.unit} onChange={(value) => updateDraft("unit", value)} onAdd={(value) => addOption("unit", value)} />}
               </div>
               {isAddPage && <div className="mt-7 border-t border-white/[0.07] pt-6">
-                <div className="mb-4"><h3 className="text-[13px] font-semibold">Variations</h3><p className="mt-1 text-[10px] text-white/35">Add each size separately. Weight is entered in grams and converted to kilograms.</p></div>
+                <div className="mb-4"><h3 className="text-[13px] font-semibold">Variations</h3><p className="mt-1 text-[10px] text-white/35">Add each size separately. For gm and kg units, weight is entered in grams and shown in kilograms.</p></div>
                 <div className="space-y-3">{variationDrafts.map((variation, index) => <div key={variation.id} className="rounded-xl border border-white/[0.07] bg-[#020B1F] p-4">
                   <div className="mb-4 flex items-center justify-between"><p className="text-[11px] font-semibold text-white/75">Variation {index + 1}</p>{variationDrafts.length > 1 && <button type="button" onClick={() => setVariationDrafts((current) => current.filter((item) => item.id !== variation.id))} aria-label={`Remove variation ${index + 1}`} className="grid h-8 w-8 place-items-center rounded-lg text-white/40 transition hover:bg-[#e58b7e]/[0.1] hover:text-[#f0a297]"><X size={15} /></button>}</div>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <OptionSelect kind="variation" value={variation.variation} options={options.variation} onChange={(value) => updateVariation(variation.id, "variation", value)} onAdd={(value) => addOption("variation", value)} />
                     <div><label htmlFor={`variant-price-${variation.id}`} className={labelClass}>Price <span className="text-[#F5C15D]">*</span></label><div className="relative"><span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[12px] text-white/40">₹</span><input id={`variant-price-${variation.id}`} required min="0" step="0.01" type="number" value={variation.price} onChange={(event) => updateVariation(variation.id, "price", event.target.value)} placeholder="0.00" className={`${inputClass} pl-8`} /></div></div>
                     <OptionSelect kind="unit" value={variation.unit} options={options.unit} onChange={(value) => updateVariation(variation.id, "unit", value)} onAdd={(value) => addOption("unit", value)} />
-                    <div><label htmlFor={`variant-weight-${variation.id}`} className={labelClass}>Weight (g) <span className="text-[#F5C15D]">*</span></label><input id={`variant-weight-${variation.id}`} required min="0" step="0.01" type="number" value={variation.weightGrams} onChange={(event) => updateVariation(variation.id, "weightGrams", event.target.value)} placeholder="e.g. 100" className={inputClass} /><p className="mt-1.5 text-[10px] text-white/35">{variation.weightGrams === "" ? "Equivalent: — kg" : `Equivalent: ${(Number(variation.weightGrams) / 1000).toFixed(3)} kg`}</p></div>
+                    <div><label htmlFor={`variant-weight-${variation.id}`} className={labelClass}>Weight (g) <span className="text-[#F5C15D]">*</span></label><input id={`variant-weight-${variation.id}`} required min="0" step="0.01" type="number" value={variation.weightGrams} onChange={(event) => updateVariation(variation.id, "weightGrams", event.target.value)} placeholder="e.g. 100" className={inputClass} />{isWeightUnit(variation.unit) && <p className="mt-1.5 text-[10px] text-white/35">{variation.weightGrams === "" ? "Equivalent: — kg" : `Equivalent: ${(Number(variation.weightGrams) / 1000).toFixed(3)} kg`}</p>}</div>
                   </div>
                 </div>)}</div>
                 <button type="button" onClick={() => setVariationDrafts((current) => [...current, newVariationDraft()])} className="mt-3 inline-flex h-10 items-center gap-2 rounded-xl border border-white/[0.09] px-3.5 text-[11px] font-medium text-white/65 transition hover:border-[#2563EB]/40 hover:text-[#2563EB]"><Plus size={14} /> Add variation</button>
