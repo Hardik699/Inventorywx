@@ -94,7 +94,7 @@ function PurchaseList() {
   }, [navigate]);
 
   async function deletePurchase(record: PurchaseRecord) {
-    if (!(await confirmWithPassword(`Delete purchase ${record.billNumber}? Confirmed purchases cannot be deleted because they affect warehouse stock.`))) return;
+    if (!(await confirmWithPassword(`Delete purchase ${record.billNumber}? If confirmed, its received quantities will be removed from warehouse stock.`))) return;
     setError("");
     setDeletingId(record.purchaseId);
     try {
@@ -146,7 +146,7 @@ function PurchaseList() {
                 <div><p className="text-[9px] font-semibold uppercase tracking-wide text-white/35">Amount</p><p className="mt-1 font-mono text-[#2563EB]">{purchaseAmount(record) === null ? "—" : formatAmount(purchaseAmount(record)!)}</p></div>
               </div>
               <div className="mt-4 border-t border-white/[0.06] pt-3"><p className="text-[9px] font-semibold uppercase tracking-wide text-white/35">Products</p><p className="mt-1.5 break-words text-[11px] leading-5 text-white/65">{record.items.map((item) => `${item.name} (${item.variation})`).join(", ")}</p></div>
-              <div className="mt-4 flex flex-wrap gap-2 border-t border-white/[0.06] pt-3">{record.status !== "confirmed" ? <Link to={`/dashboard/purchases/${encodeURIComponent(record.purchaseId)}/edit`} className="inline-flex h-10 items-center gap-2 rounded-lg border border-white/[0.09] px-3 text-[11px] font-medium text-white/65 transition hover:border-[#2563EB]/40 hover:text-[#2563EB]"><Edit3 size={14} />Edit</Link> : <button type="button" disabled title="Confirmed purchases affect warehouse stock and cannot be edited." className="inline-flex h-10 cursor-not-allowed items-center gap-2 rounded-lg border border-white/[0.06] px-3 text-[11px] font-medium text-white/30"><Edit3 size={14} />Edit</button>}{record.status !== "confirmed" ? <button type="button" disabled={deletingId === record.purchaseId} onClick={() => void deletePurchase(record)} className="inline-flex h-10 items-center gap-2 rounded-lg border border-white/[0.09] px-3 text-[11px] font-medium text-white/65 transition hover:border-[#e58b7e]/40 hover:text-[#f0a297] disabled:opacity-40"><Trash2 size={14} />Delete</button> : <button type="button" disabled title="Confirmed purchases affect warehouse stock and cannot be deleted." className="inline-flex h-10 cursor-not-allowed items-center gap-2 rounded-lg border border-white/[0.06] px-3 text-[11px] font-medium text-white/30"><Trash2 size={14} />Delete</button>}</div>
+              <div className="mt-4 flex flex-wrap gap-2 border-t border-white/[0.06] pt-3"><Link to={`/dashboard/purchases/${encodeURIComponent(record.purchaseId)}/edit`} className="inline-flex h-10 items-center gap-2 rounded-lg border border-white/[0.09] px-3 text-[11px] font-medium text-white/65 transition hover:border-[#2563EB]/40 hover:text-[#2563EB]"><Edit3 size={14} />Edit</Link><button type="button" disabled={deletingId === record.purchaseId} onClick={() => void deletePurchase(record)} className="inline-flex h-10 items-center gap-2 rounded-lg border border-white/[0.09] px-3 text-[11px] font-medium text-white/65 transition hover:border-[#e58b7e]/40 hover:text-[#f0a297] disabled:opacity-40"><Trash2 size={14} />Delete</button></div>
             </article>)}
             <TablePagination page={purchasePagination.page} pageCount={purchasePagination.pageCount} pageSize={purchasePagination.pageSize} totalItems={purchasePagination.totalItems} onPageChange={purchasePagination.setPage} onPageSizeChange={purchasePagination.setPageSize} />
           </div>
@@ -164,7 +164,7 @@ function PurchaseList() {
                 <td className="px-4 py-4 font-mono text-[10px] text-white/65">{formatWeight(record.totalWeightKg)} kg</td>
                 <td className="px-4 py-4 font-mono text-[10px] text-[#2563EB]">{purchaseAmount(record) === null ? "—" : formatAmount(purchaseAmount(record)!)}</td>
                 <td className="px-4 py-4"><span className={`inline-flex rounded-full border px-2.5 py-1 text-[10px] capitalize ${statusClasses[record.status]}`}>{record.status}</span></td>
-                <td className="px-4 py-3"><div className="flex items-center gap-1.5">{record.status !== "confirmed" ? <Link to={`/dashboard/purchases/${encodeURIComponent(record.purchaseId)}/edit`} aria-label={`Edit purchase ${record.billNumber}`} className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-[10px] font-medium text-white/55 transition hover:bg-[#2563EB]/[0.1] hover:text-[#2563EB]"><Edit3 size={13} />Edit</Link> : <button type="button" disabled title="Confirmed purchases affect warehouse stock and cannot be edited." aria-label={`Edit purchase ${record.billNumber} (unavailable because it is confirmed)`} className="inline-flex h-9 cursor-not-allowed items-center gap-1.5 rounded-lg px-2 text-[10px] font-medium text-white/25"><Edit3 size={13} />Edit</button>}{record.status !== "confirmed" ? <button type="button" disabled={deletingId === record.purchaseId} onClick={() => void deletePurchase(record)} aria-label={`Delete purchase ${record.billNumber}`} className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-[10px] font-medium text-white/55 transition hover:bg-[#e58b7e]/[0.1] hover:text-[#f0a297] disabled:opacity-40"><Trash2 size={13} />Delete</button> : <button type="button" disabled title="Confirmed purchases affect warehouse stock and cannot be deleted." aria-label={`Delete purchase ${record.billNumber} (unavailable because it is confirmed)`} className="inline-flex h-9 cursor-not-allowed items-center gap-1.5 rounded-lg px-2 text-[10px] font-medium text-white/25"><Trash2 size={13} />Delete</button>}</div></td>
+                <td className="px-4 py-3"><div className="flex items-center gap-1.5"><Link to={`/dashboard/purchases/${encodeURIComponent(record.purchaseId)}/edit`} aria-label={`Edit purchase ${record.billNumber}`} className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-[10px] font-medium text-white/55 transition hover:bg-[#2563EB]/[0.1] hover:text-[#2563EB]"><Edit3 size={13} />Edit</Link><button type="button" disabled={deletingId === record.purchaseId} onClick={() => void deletePurchase(record)} aria-label={`Delete purchase ${record.billNumber}`} className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-[10px] font-medium text-white/55 transition hover:bg-[#e58b7e]/[0.1] hover:text-[#f0a297] disabled:opacity-40"><Trash2 size={13} />Delete</button></div></td>
               </tr>)}</tbody>
             </table>
           </div>
@@ -221,7 +221,7 @@ function PurchaseDetail() {
         <>
           <div className="mb-6 mt-6 flex flex-wrap items-end justify-between gap-4">
             <div><p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#2563EB]">Purchase order</p><h1 className="mt-2 font-sans text-[30px] font-semibold tracking-[-0.05em] sm:text-[36px]">Bill {purchase.billNumber}</h1><p className="mt-2 font-mono text-[10px] text-white/40">{purchase.purchaseId}</p></div>
-            <div className="flex items-center gap-3"><span className={`inline-flex rounded-full border px-3 py-1.5 text-[10px] capitalize ${statusClasses[purchase.status]}`}>{purchase.status}</span>{purchase.status !== "confirmed" && <Link to={`/dashboard/purchases/${encodeURIComponent(purchase.purchaseId)}/edit`} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#2563EB] px-4 text-[11px] font-semibold text-white transition hover:bg-[#2563EB]/90"><Edit3 size={14} /> Edit order</Link>}</div>
+            <div className="flex items-center gap-3"><span className={`inline-flex rounded-full border px-3 py-1.5 text-[10px] capitalize ${statusClasses[purchase.status]}`}>{purchase.status}</span><Link to={`/dashboard/purchases/${encodeURIComponent(purchase.purchaseId)}/edit`} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#2563EB] px-4 text-[11px] font-semibold text-white transition hover:bg-[#2563EB]/90"><Edit3 size={14} /> Edit order</Link></div>
           </div>
           <div className="mb-5 grid gap-3 rounded-[16px] border border-white/[0.07] bg-[#020B1F] p-4 sm:grid-cols-2 xl:grid-cols-4">
             <div><p className="text-[9px] font-semibold uppercase tracking-wide text-white/35">Date &amp; time</p><p className="mt-1.5 text-[11px] text-white/75">{new Date(purchase.purchaseDate).toLocaleString()}</p></div>
@@ -287,10 +287,6 @@ function PurchaseForm() {
         const options = await optionsResponse.json() as Option[];
         const existingPurchase = purchasesResponse ? (await purchasesResponse.json() as PurchaseRecord[]).find((purchase) => purchase.purchaseId === purchaseId) : undefined;
         if (isEditPage && !existingPurchase) throw new Error("Purchase record not found.");
-        if (existingPurchase?.status === "confirmed") {
-          navigate("/dashboard/purchases", { replace: true });
-          return;
-        }
         if (!active) return;
         const currentProductIds = new Set(existingPurchase?.items.map((item) => item.productId));
         const availableProducts = allProducts.filter((product) => product.addToTemplate === true || currentProductIds.has(product.productId));
@@ -408,7 +404,7 @@ function PurchaseForm() {
       <div className="mb-7 mt-6">
         <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#2563EB]">Stock in</p>
         <h1 className="mt-2 font-sans text-[27px] font-semibold tracking-[-0.045em] sm:text-[34px]">{isEditPage ? "Edit Purchase" : "Add Purchase"}</h1>
-        <p className="mt-2 text-[12px] text-white/40">{editingPurchaseStatus === "rejected" ? "Saving this purchase will resubmit it for administrator approval." : "The purchase stays pending until an administrator confirms it and adds the stock."}</p>
+        <p className="mt-2 text-[12px] text-white/40">{editingPurchaseStatus === "confirmed" ? "Saving changes will immediately recalculate warehouse stock and record the correction." : editingPurchaseStatus === "rejected" ? "Saving this purchase will resubmit it for administrator approval." : "The purchase stays pending until an administrator confirms it and adds the stock."}</p>
       </div>
       {loading ? <div className="flex min-h-[220px] items-center justify-center rounded-[20px] border border-white/[0.08] bg-[#020B1F]"><LoaderCircle size={20} className="animate-spin text-[#2563EB]" /></div> : (
         <form onSubmit={savePurchase} className="rounded-[20px] border border-white/[0.08] bg-[#020B1F] p-4 sm:p-7">
@@ -483,7 +479,7 @@ function PurchaseForm() {
           {error && <p role="alert" className="mt-5 rounded-xl border border-[#e58b7e]/20 bg-[#e58b7e]/[0.06] px-3.5 py-3 text-[11px] text-[#f0a297]">{error}</p>}
           <div className="mt-7 flex flex-col-reverse justify-end gap-2 border-t border-white/[0.07] pt-5 sm:flex-row">
             <Link to="/dashboard/purchases" className="flex h-11 items-center justify-center rounded-xl border border-white/10 px-5 text-[11px] font-medium text-white/55 transition hover:bg-white/[0.04] hover:text-white">Cancel</Link>
-            <button type="submit" disabled={saving || !storeId || !vendorName || !products.length || totalQuantity < 1} className="flex h-11 items-center justify-center gap-2 rounded-xl bg-[#2563EB] px-5 text-[11px] font-semibold text-white transition hover:bg-[#2563EB]/90 disabled:cursor-not-allowed disabled:opacity-50">{saving ? <><LoaderCircle size={14} className="animate-spin" /> Saving…</> : <><ShoppingCart size={14} /> {isEditPage ? "Save changes and resubmit" : "Save & submit for approval"}</>}</button>
+            <button type="submit" disabled={saving || !storeId || !vendorName || !products.length || totalQuantity < 1} className="flex h-11 items-center justify-center gap-2 rounded-xl bg-[#2563EB] px-5 text-[11px] font-semibold text-white transition hover:bg-[#2563EB]/90 disabled:cursor-not-allowed disabled:opacity-50">{saving ? <><LoaderCircle size={14} className="animate-spin" /> Saving…</> : <><ShoppingCart size={14} /> {isEditPage ? editingPurchaseStatus === "confirmed" ? "Save stock correction" : "Save changes and resubmit" : "Save & submit for approval"}</>}</button>
           </div>
         </form>
       )}

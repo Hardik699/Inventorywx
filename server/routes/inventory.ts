@@ -300,7 +300,7 @@ export function transferIncludedInClosing(transferDate: Date, latestClosingDate?
   return latestClosingDate !== undefined && transferDate <= latestClosingDate;
 }
 
-async function getStoreStock(database: Db, storeId: string, session?: ClientSession, beforeDate?: Date, excludedTransferId?: string) {
+async function getStoreStock(database: Db, storeId: string, session?: ClientSession, beforeDate?: Date, excludedTransferId?: string, excludedPurchaseId?: string) {
   const options = session ? { session } : {};
   const latestClosing = await database.collection<InventoryClosingStock>("closingStocks")
     .find({
@@ -328,6 +328,7 @@ async function getStoreStock(database: Db, storeId: string, session?: ClientSess
       storeId,
       status: "confirmed",
       ...(hasMovementDateRange ? { purchaseDate: movementDateRange } : {}),
+      ...(excludedPurchaseId ? { purchaseId: { $ne: excludedPurchaseId } } : {}),
     }, options).toArray(),
   ]);
   const movementDates = [
@@ -363,6 +364,7 @@ class SalesImportNotFoundError extends Error {}
 class SalesImportAccessError extends Error {}
 class AccessDeniedError extends Error {}
 class ClosingStockNotFoundError extends Error {}
+class PurchaseNotFoundError extends Error {}
 class AdministratorRequiredError extends Error {}
 
 function validTransferSubmission(value: unknown): value is TransferSubmission {
@@ -585,7 +587,9 @@ type AuditLogAction =
   | "closing_stock.update"
   | "closing_stock.confirm"
   | "closing_stock.reject"
-  | "closing_stock.delete";
+  | "closing_stock.delete"
+  | "purchase.update"
+  | "purchase.delete";
 
 type AuditLogRecord = {
   auditLogId: string;
@@ -2700,10 +2704,6 @@ export const updatePurchase: RequestHandler = async (request, response) => {
       response.status(404).json({ message: "Purchase record not found." });
       return;
     }
-    if (existing.status === "confirmed") {
-      response.status(409).json({ message: "Confirmed purchases cannot be edited because they affect warehouse stock." });
-      return;
-    }
     if (context.user.role !== "admin" && (existing.storeId !== context.user.storeId || body.storeId !== context.user.storeId)) {
       response.status(403).json({ message: "Purchases are limited to your assigned warehouse." });
       return;
@@ -2735,30 +2735,86 @@ export const updatePurchase: RequestHandler = async (request, response) => {
       response.status(400).json({ message: "Enter cartons or extra quantity for at least one product." });
       return;
     }
-    const result = await purchases.updateOne(
-      { purchaseId: requestedPurchaseId, status: { $in: ["pending", "rejected"] } },
-      {
-        $set: {
+    const purchaseDate = new Date(body.purchaseDate);
+    const session = context.client.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const current = await purchases.findOne({ purchaseId: requestedPurchaseId }, { session });
+        if (!current) throw new PurchaseNotFoundError();
+        if (context.user.role !== "admin" && (current.storeId !== context.user.storeId || store.storeId !== context.user.storeId)) throw new AccessDeniedError();
+        if (current.status === "confirmed") {
+          const stores = context.database.collection<InventoryStore>("stores");
+          for (const storeId of [...new Set([current.storeId, store.storeId])].sort()) {
+            const lockResult = await stores.updateOne({ storeId }, { $inc: { stockRevision: 1 } }, { session });
+            if (!lockResult.matchedCount) throw new StockValidationError("A selected warehouse no longer exists.");
+          }
+          const stockByStore = new Map<string, Awaited<ReturnType<typeof getStoreStock>>>();
+          for (const storeId of new Set([current.storeId, store.storeId])) {
+            stockByStore.set(storeId, await getStoreStock(context.database, storeId, session, undefined, undefined, requestedPurchaseId));
+          }
+          const oldStock = stockByStore.get(current.storeId)!;
+          const newStock = stockByStore.get(store.storeId)!;
+          if (transferIncludedInClosing(current.purchaseDate, oldStock.latestClosingDate)) throw new StockValidationError("This purchase is included in a confirmed closing stock and can no longer be edited.");
+          if (transferIncludedInClosing(purchaseDate, newStock.latestClosingDate)) throw new StockValidationError("Purchase date must be after the latest confirmed closing stock.");
+          if (oldStock.latestMovementDate && current.purchaseDate < oldStock.latestMovementDate) throw new StockValidationError("This purchase cannot be edited because a later stock movement already exists.");
+          if (newStock.latestMovementDate && purchaseDate < newStock.latestMovementDate) throw new StockValidationError("Purchase date cannot be before a saved stock movement.");
+        }
+        const updatedFields = {
           storeId: store.storeId,
           storeName: store.name,
           vendorName: vendor.value,
           billNumber: body.billNumber.trim(),
-          purchaseDate: new Date(body.purchaseDate),
+          purchaseDate,
           items,
           totalQuantity: items.reduce((total, item) => total + item.totalQuantity, 0),
           totalWeightKg: items.reduce((total, item) => total + item.totalWeightKg, 0),
           totalAmount: Math.round(items.reduce((total, item) => total + item.lineAmount, 0) * 100) / 100,
-          status: "pending",
-        },
-        $unset: { reviewedBy: "", reviewedAt: "" },
-      },
-    );
-    if (!result.matchedCount) {
-      response.status(409).json({ message: "This purchase has already been reviewed." });
+          status: (current.status === "confirmed" ? "confirmed" : "pending") as PurchaseStatus,
+        };
+        const updateResult = await purchases.updateOne(
+          { purchaseId: requestedPurchaseId, status: current.status },
+          { $set: updatedFields, ...(current.status === "confirmed" ? {} : { $unset: { reviewedBy: "", reviewedAt: "" } }) },
+          { session },
+        );
+        if (!updateResult.matchedCount) throw new StockValidationError("This purchase changed while it was being edited. Please try again.");
+        if (current.status === "confirmed") {
+          const productsCollection = context.database.collection<InventoryProduct>("products");
+          const oldPriceByProductId = new Map(current.items.map((item) => [item.productId, item.unitPrice]));
+          for (const item of items) {
+            const oldPrice = oldPriceByProductId.get(item.productId);
+            if (oldPrice !== undefined && oldPrice === item.unitPrice) continue;
+            const currentProduct = await productsCollection.findOne({ productId: item.productId }, { session });
+            if (!currentProduct || (oldPrice !== undefined && currentProduct.price !== oldPrice) || currentProduct.price === item.unitPrice) continue;
+            const before = productAuditSnapshot(currentProduct);
+            const after = productAuditSnapshot({ ...currentProduct, price: item.unitPrice });
+            const priceUpdate = await productsCollection.updateOne({ productId: item.productId, price: currentProduct.price }, { $set: { price: item.unitPrice } }, { session });
+            if (!priceUpdate.matchedCount) throw new StockValidationError("A product price changed while this purchase was being edited. Please try again.");
+            await recordAuditLog(context.database, session, context.user, { action: "product.update", entityId: item.productId, details: { before, after, source: "purchase_correction", purchaseId: requestedPurchaseId, billNumber: body.billNumber.trim() } });
+          }
+        }
+        await recordAuditLog(context.database, session, context.user, {
+          action: "purchase.update",
+          entityId: requestedPurchaseId,
+          details: { status: current.status, before: { storeId: current.storeId, billNumber: current.billNumber, purchaseDate: current.purchaseDate, items: current.items }, after: updatedFields },
+        });
+      });
+      response.status(200).json({ message: existing.status === "confirmed" ? "Confirmed purchase corrected; warehouse stock has been updated." : "Purchase updated and submitted for approval." });
+    } finally {
+      await session.endSession();
+    }
+  } catch (error) {
+    if (error instanceof PurchaseNotFoundError) {
+      response.status(404).json({ message: "Purchase record not found." });
       return;
     }
-    response.status(200).json({ message: "Purchase updated and submitted for approval." });
-  } catch {
+    if (error instanceof AccessDeniedError) {
+      response.status(403).json({ message: "This purchase is outside your assigned warehouse." });
+      return;
+    }
+    if (error instanceof StockValidationError) {
+      response.status(409).json({ message: error.message });
+      return;
+    }
     handleDatabaseError(response);
   }
 };
@@ -2773,27 +2829,45 @@ export const deletePurchase: RequestHandler = async (request, response) => {
     const context = await authorize(request, response, ["admin", "store_admin", "store"]);
     if (!context) return;
     const purchases = context.database.collection<InventoryPurchase>("purchases");
-    const purchase = await purchases.findOne({ purchaseId: requestedPurchaseId });
-    if (!purchase) {
+    const session = context.client.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const purchase = await purchases.findOne({ purchaseId: requestedPurchaseId }, { session });
+        if (!purchase) throw new PurchaseNotFoundError();
+        if (context.user.role !== "admin" && purchase.storeId !== context.user.storeId) throw new AccessDeniedError();
+        if (purchase.status === "confirmed") {
+          const lockResult = await context.database.collection<InventoryStore>("stores").updateOne({ storeId: purchase.storeId }, { $inc: { stockRevision: 1 } }, { session });
+          if (!lockResult.matchedCount) throw new StockValidationError("The purchase warehouse no longer exists.");
+          const stock = await getStoreStock(context.database, purchase.storeId, session, undefined, undefined, requestedPurchaseId);
+          if (transferIncludedInClosing(purchase.purchaseDate, stock.latestClosingDate)) throw new StockValidationError("This purchase is included in a confirmed closing stock and can no longer be deleted.");
+          if (stock.latestMovementDate && purchase.purchaseDate < stock.latestMovementDate) throw new StockValidationError("This purchase cannot be deleted because a later stock movement already exists.");
+        }
+        const result = await purchases.deleteOne({ purchaseId: requestedPurchaseId, status: purchase.status }, { session });
+        if (!result.deletedCount) throw new StockValidationError("This purchase changed while it was being deleted. Please try again.");
+        await context.database.collection<PurchaseImage>("purchaseImages").deleteMany({ purchaseId: requestedPurchaseId }, { session });
+        await recordAuditLog(context.database, session, context.user, {
+          action: "purchase.delete",
+          entityId: requestedPurchaseId,
+          details: { status: purchase.status, storeId: purchase.storeId, billNumber: purchase.billNumber, purchaseDate: purchase.purchaseDate, items: purchase.items },
+        });
+      });
+      response.status(200).json({ message: "Purchase deleted; confirmed warehouse stock has been corrected." });
+    } finally {
+      await session.endSession();
+    }
+  } catch (error) {
+    if (error instanceof PurchaseNotFoundError) {
       response.status(404).json({ message: "Purchase record not found." });
       return;
     }
-    if (context.user.role !== "admin" && purchase.storeId !== context.user.storeId) {
-      response.status(403).json({ message: "Purchases are limited to your assigned warehouse." });
+    if (error instanceof AccessDeniedError) {
+      response.status(403).json({ message: "This purchase is outside your assigned warehouse." });
       return;
     }
-    if (purchase.status === "confirmed") {
-      response.status(409).json({ message: "Confirmed purchases cannot be deleted because they affect warehouse stock." });
+    if (error instanceof StockValidationError) {
+      response.status(409).json({ message: error.message });
       return;
     }
-    const result = await purchases.deleteOne({ purchaseId: requestedPurchaseId, status: { $in: ["pending", "rejected"] } });
-    if (!result.deletedCount) {
-      response.status(409).json({ message: "This purchase has already been reviewed." });
-      return;
-    }
-    await context.database.collection<PurchaseImage>("purchaseImages").deleteMany({ purchaseId: requestedPurchaseId });
-    response.status(200).json({ message: "Purchase deleted." });
-  } catch {
     handleDatabaseError(response);
   }
 };
