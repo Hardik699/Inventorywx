@@ -49,6 +49,11 @@ type ProductDraft = {
   weightGrams: string;
   addToTemplate: boolean;
 };
+type ProductVariationDraft = { id: string; variation: string; price: string; unit: string; weightGrams: string };
+
+function newVariationDraft(): ProductVariationDraft {
+  return { id: crypto.randomUUID(), variation: "", price: "", unit: "", weightGrams: "" };
+}
 type ProductChangeLogEntry = {
   auditLogId: string;
   action: "product.create" | "product.update" | "product.delete";
@@ -160,6 +165,7 @@ export default function Products() {
   const [draft, setDraft] = useState<ProductDraft>({
     productId: "", productNumber: "", name: "", category: "", price: "", variation: "", unitsPerCarton: "1", unit: "", weightGrams: "0", addToTemplate: false,
   });
+  const [variationDrafts, setVariationDrafts] = useState<ProductVariationDraft[]>([newVariationDraft()]);
 
   useEffect(() => {
     let active = true;
@@ -226,22 +232,33 @@ export default function Products() {
     setDraft((current) => ({ ...current, [field]: value }));
   }
 
+  function updateVariation(id: string, field: keyof Omit<ProductVariationDraft, "id">, value: string) {
+    setVariationDrafts((current) => current.map((variation) => variation.id === id ? { ...variation, [field]: value } : variation));
+  }
+
   async function saveProduct(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
     setSaving(true);
     try {
+      const body = isAddPage ? {
+        productId: draft.productId,
+        name: draft.name,
+        category: draft.category,
+        addToTemplate: draft.addToTemplate,
+        variations: variationDrafts.map(({ variation, price, unit, weightGrams }) => ({ variation, price: Number(price), unit, weightGrams: Number(weightGrams) })),
+      } : {
+        ...draft,
+        productNumber: draft.productNumber === "" ? null : Number(draft.productNumber),
+        price: Number(draft.price),
+        unitsPerCarton: Number(draft.unitsPerCarton),
+        weightGrams: Number(draft.weightGrams),
+      };
       const response = await fetch(isAddPage ? "/api/inventory/products" : `/api/inventory/products/${encodeURIComponent(draft.productId)}`, {
         method: isAddPage ? "POST" : "PUT",
         headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
-        body: JSON.stringify({
-          ...draft,
-          productNumber: draft.productNumber === "" ? null : Number(draft.productNumber),
-          price: Number(draft.price),
-          unitsPerCarton: Number(draft.unitsPerCarton),
-          weightGrams: Number(draft.weightGrams),
-        }),
+        body: JSON.stringify(body),
       });
       const result = await response.json() as { message?: string };
       if (response.status === 401) { navigate("/", { replace: true }); return; }
@@ -294,24 +311,37 @@ export default function Products() {
             <Link to="/dashboard/products" className="inline-flex items-center gap-2 text-[11px] font-medium text-white/45 transition hover:text-white"><ArrowLeft size={14} /> Back to products</Link>
             <div className="mb-7 mt-6 flex items-start justify-between gap-4">
               <div><p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#2563EB]">Inventory details</p><h1 className="mt-2 font-sans text-[27px] font-semibold tracking-[-0.045em] sm:text-[34px]">{isEditPage ? "Edit product" : "Add a product"}</h1><p className="mt-2 text-[12px] text-white/40">{isEditPage ? "Update this product's inventory details." : "Add the details you need to keep this item in good order."}</p></div>
-              <div className="hidden rounded-xl border border-white/[0.08] bg-white/[0.025] px-3 py-2 sm:block"><p className="text-[9px] uppercase tracking-[0.15em] text-white/35">Product ID</p><p className="mt-1 font-mono text-[11px] text-[#2563EB]">{draft.productId || "Generating…"}</p></div>
+              <div className="hidden rounded-xl border border-white/[0.08] bg-white/[0.025] px-3 py-2 sm:block"><p className="text-[9px] uppercase tracking-[0.15em] text-white/35">{isAddPage ? "First variation ID" : "Product ID"}</p><p className="mt-1 font-mono text-[11px] text-[#2563EB]">{draft.productId || "Generating…"}</p></div>
             </div>
             <form onSubmit={saveProduct} className="rounded-[20px] border border-white/[0.08] bg-[#020B1F] p-4 sm:p-7">
               <div className="mb-6 flex items-center justify-between border-b border-white/[0.07] pb-4"><div><h2 className="text-[13px] font-semibold">Product information</h2><p className="mt-1 text-[10px] text-white/35">Fields marked required must be completed.</p></div><PackagePlus size={18} className="text-[#2563EB]" /></div>
-              <div className="mb-5 rounded-xl border border-white/[0.07] bg-[#020B1F] px-3.5 py-3 sm:hidden"><p className="text-[9px] uppercase tracking-[0.15em] text-white/35">Product ID</p><p className="mt-1 font-mono text-[11px] text-[#2563EB]">{draft.productId || "Generating…"}</p></div>
+              <div className="mb-5 rounded-xl border border-white/[0.07] bg-[#020B1F] px-3.5 py-3 sm:hidden"><p className="text-[9px] uppercase tracking-[0.15em] text-white/35">{isAddPage ? "First variation ID" : "Product ID"}</p><p className="mt-1 font-mono text-[11px] text-[#2563EB]">{draft.productId || "Generating…"}</p></div>
               <div className="grid gap-x-5 gap-y-5 sm:grid-cols-2">
                 <div className="sm:col-span-2"><label htmlFor="productName" className={labelClass}>Product name <span className="text-[#F5C15D]">*</span></label><input id="productName" required maxLength={100} value={draft.name} onChange={(event) => updateDraft("name", event.target.value)} placeholder="e.g. Organic green tea" className={inputClass} /></div>
                 {!isAddPage && <div><label htmlFor="productNumber" className={labelClass}>Product number</label><input id="productNumber" min="1" step="1" type="number" value={draft.productNumber} onChange={(event) => updateDraft("productNumber", event.target.value)} placeholder="Enter a numeric product number" className={inputClass} /></div>}
                 <OptionSelect kind="category" value={draft.category} options={options.category} onChange={(value) => updateDraft("category", value)} onAdd={(value) => addOption("category", value)} />
-                <div><label htmlFor="price" className={labelClass}>Price <span className="text-[#F5C15D]">*</span></label><div className="relative"><span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[12px] text-white/40">₹</span><input id="price" required min="0" step="0.01" type="number" value={draft.price} onChange={(event) => updateDraft("price", event.target.value)} placeholder="0.00" className={`${inputClass} pl-8`} /></div></div>
-                <OptionSelect kind="variation" value={draft.variation} options={options.variation} onChange={(value) => updateDraft("variation", value)} onAdd={(value) => addOption("variation", value)} />
-                <OptionSelect kind="unit" value={draft.unit} options={options.unit} onChange={(value) => updateDraft("unit", value)} onAdd={(value) => addOption("unit", value)} />
+                {!isAddPage && <div><label htmlFor="price" className={labelClass}>Price <span className="text-[#F5C15D]">*</span></label><div className="relative"><span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[12px] text-white/40">₹</span><input id="price" required min="0" step="0.01" type="number" value={draft.price} onChange={(event) => updateDraft("price", event.target.value)} placeholder="0.00" className={`${inputClass} pl-8`} /></div></div>}
+                {!isAddPage && <OptionSelect kind="variation" value={draft.variation} options={options.variation} onChange={(value) => updateDraft("variation", value)} onAdd={(value) => addOption("variation", value)} />}
+                {!isAddPage && <OptionSelect kind="unit" value={draft.unit} options={options.unit} onChange={(value) => updateDraft("unit", value)} onAdd={(value) => addOption("unit", value)} />}
               </div>
+              {isAddPage && <div className="mt-7 border-t border-white/[0.07] pt-6">
+                <div className="mb-4"><h3 className="text-[13px] font-semibold">Variations</h3><p className="mt-1 text-[10px] text-white/35">Add each size separately. Weight is entered in grams and converted to kilograms.</p></div>
+                <div className="space-y-3">{variationDrafts.map((variation, index) => <div key={variation.id} className="rounded-xl border border-white/[0.07] bg-[#020B1F] p-4">
+                  <div className="mb-4 flex items-center justify-between"><p className="text-[11px] font-semibold text-white/75">Variation {index + 1}</p>{variationDrafts.length > 1 && <button type="button" onClick={() => setVariationDrafts((current) => current.filter((item) => item.id !== variation.id))} aria-label={`Remove variation ${index + 1}`} className="grid h-8 w-8 place-items-center rounded-lg text-white/40 transition hover:bg-[#e58b7e]/[0.1] hover:text-[#f0a297]"><X size={15} /></button>}</div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <OptionSelect kind="variation" value={variation.variation} options={options.variation} onChange={(value) => updateVariation(variation.id, "variation", value)} onAdd={(value) => addOption("variation", value)} />
+                    <div><label htmlFor={`variant-price-${variation.id}`} className={labelClass}>Price <span className="text-[#F5C15D]">*</span></label><div className="relative"><span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[12px] text-white/40">₹</span><input id={`variant-price-${variation.id}`} required min="0" step="0.01" type="number" value={variation.price} onChange={(event) => updateVariation(variation.id, "price", event.target.value)} placeholder="0.00" className={`${inputClass} pl-8`} /></div></div>
+                    <OptionSelect kind="unit" value={variation.unit} options={options.unit} onChange={(value) => updateVariation(variation.id, "unit", value)} onAdd={(value) => addOption("unit", value)} />
+                    <div><label htmlFor={`variant-weight-${variation.id}`} className={labelClass}>Weight (g) <span className="text-[#F5C15D]">*</span></label><input id={`variant-weight-${variation.id}`} required min="0" step="0.01" type="number" value={variation.weightGrams} onChange={(event) => updateVariation(variation.id, "weightGrams", event.target.value)} placeholder="e.g. 100" className={inputClass} /><p className="mt-1.5 text-[10px] text-white/35">{variation.weightGrams === "" ? "Equivalent: — kg" : `Equivalent: ${(Number(variation.weightGrams) / 1000).toFixed(3)} kg`}</p></div>
+                  </div>
+                </div>)}</div>
+                <button type="button" onClick={() => setVariationDrafts((current) => [...current, newVariationDraft()])} className="mt-3 inline-flex h-10 items-center gap-2 rounded-xl border border-white/[0.09] px-3.5 text-[11px] font-medium text-white/65 transition hover:border-[#2563EB]/40 hover:text-[#2563EB]"><Plus size={14} /> Add variation</button>
+              </div>}
               <label htmlFor="addToTemplate" className="mt-5 flex cursor-pointer items-center justify-between rounded-xl border border-white/[0.08] bg-[#020B1F] px-4 py-3.5 transition hover:border-[#2563EB]/25"><span><span className="block text-[11px] font-semibold text-white/75">Add to template</span><span className="mt-1 block text-[10px] text-white/35">Save this product as a reusable template.</span></span><input id="addToTemplate" type="checkbox" role="switch" checked={draft.addToTemplate} onChange={(event) => setDraft((current) => ({ ...current, addToTemplate: event.target.checked }))} className="peer sr-only" /><span aria-hidden="true" className="relative h-6 w-11 shrink-0 rounded-full bg-white/15 transition after:absolute after:left-1 after:top-1 after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-transform peer-checked:bg-[#2563EB] peer-checked:after:translate-x-5 peer-checked:after:bg-[#020B1F] peer-focus-visible:ring-2 peer-focus-visible:ring-[#2563EB]/50" /></label>
               {error && <p role="alert" className="mt-5 rounded-xl border border-[#e58b7e]/20 bg-[#e58b7e]/[0.06] px-3.5 py-3 text-[11px] text-[#f0a297]">{error}</p>}
               <div className="mt-7 flex flex-col-reverse justify-end gap-2 border-t border-white/[0.07] pt-5 sm:flex-row">
                 <Link to="/dashboard/products" className="flex h-11 items-center justify-center rounded-xl border border-white/10 px-5 text-[11px] font-medium text-white/55 transition hover:bg-white/[0.04] hover:text-white">Cancel</Link>
-                <button type="submit" disabled={saving || !draft.productId} className="flex h-11 items-center justify-center gap-2 rounded-xl bg-[#2563EB] px-5 text-[11px] font-semibold text-white transition hover:bg-[#2563EB]/90 disabled:cursor-wait disabled:opacity-55">{saving ? <><LoaderCircle size={14} className="animate-spin" /> Saving…</> : <>{isEditPage ? <Edit3 size={14} /> : <Plus size={15} />} {isEditPage ? "Save changes" : "Save product"}</>}</button>
+                <button type="submit" disabled={saving || !draft.productId || (isAddPage && !variationDrafts.length)} className="flex h-11 items-center justify-center gap-2 rounded-xl bg-[#2563EB] px-5 text-[11px] font-semibold text-white transition hover:bg-[#2563EB]/90 disabled:cursor-wait disabled:opacity-55">{saving ? <><LoaderCircle size={14} className="animate-spin" /> Saving…</> : <>{isEditPage ? <Edit3 size={14} /> : <Plus size={15} />} {isEditPage ? "Save changes" : "Save product"}</>}</button>
               </div>
             </form>
           </div>

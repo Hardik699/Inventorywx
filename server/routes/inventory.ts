@@ -639,6 +639,27 @@ function validProduct(body: Record<string, unknown>) {
   );
 }
 
+function validProductCreation(body: Record<string, unknown>) {
+  if (typeof body.productId !== "string" || !/^PRD-\d{4}-[A-F0-9]{12}$/.test(body.productId) ||
+      typeof body.name !== "string" || !body.name.trim() || body.name.trim().length > 100 ||
+      typeof body.category !== "string" || !body.category.trim() ||
+      (body.addToTemplate !== undefined && typeof body.addToTemplate !== "boolean") ||
+      !Array.isArray(body.variations) || !body.variations.length) return false;
+  const seenVariations = new Set<string>();
+  return body.variations.every((value: unknown) => {
+    if (!value || typeof value !== "object") return false;
+    const variation = value as Record<string, unknown>;
+    if (typeof variation.variation !== "string" || !variation.variation.trim() ||
+        typeof variation.unit !== "string" || !variation.unit.trim() ||
+        typeof variation.price !== "number" || !Number.isFinite(variation.price) || variation.price < 0 ||
+        typeof variation.weightGrams !== "number" || !Number.isFinite(variation.weightGrams) || variation.weightGrams < 0) return false;
+    const key = variation.variation.trim().toLocaleLowerCase();
+    if (seenVariations.has(key)) return false;
+    seenVariations.add(key);
+    return true;
+  });
+}
+
 async function productOptionsExist(database: Db, product: Record<string, unknown>) {
   const matches = await database.collection<InventoryOption>("inventoryOptions").find({
     $or: [
@@ -713,42 +734,50 @@ function duplicateProductMessage(error: unknown) {
 
 export const createProduct: RequestHandler = async (request, response) => {
   const body = request.body as Record<string, unknown>;
-  if (!body || typeof body !== "object" || !validProduct(body)) {
-    response.status(400).json({ message: "Check the product details and try again." });
+  if (!body || typeof body !== "object" || !validProductCreation(body)) {
+    response.status(400).json({ message: "Check the product name and each variation's price, unit, and weight." });
     return;
   }
   try {
     const context = await authorize(request, response);
     if (!context) return;
-    if (!(await productOptionsExist(context.database, body))) {
-      response.status(400).json({ message: "Select a saved category, variation, and unit." });
+    const variationInputs = body.variations as Record<string, unknown>[];
+    const savedOptions = await Promise.all(variationInputs.map((variation) => productOptionsExist(context.database, {
+      category: body.category,
+      variation: variation.variation,
+      unit: variation.unit,
+    })));
+    if (savedOptions.some((valid) => !valid)) {
+      response.status(400).json({ message: "Select a saved category, variation, and unit for every variation." });
       return;
     }
-    const product: InventoryProduct = {
-      productId: body.productId as string,
-      ...(typeof body.productNumber === "number" ? { productNumber: body.productNumber } : {}),
+    const createdAt = new Date();
+    const products: InventoryProduct[] = variationInputs.map((variation, index) => ({
+      productId: index === 0 ? body.productId as string : productId(),
       name: (body.name as string).trim(),
       category: (body.category as string).trim(),
-      price: body.price as number,
-      variation: (body.variation as string).trim(),
-      unitsPerCarton: body.unitsPerCarton as number,
-      unit: (body.unit as string).trim(),
-      quantity: typeof body.quantity === "number" ? body.quantity : 0,
-      weightGrams: body.weightGrams as number,
-      weightKg: (body.weightGrams as number) / 1000,
+      price: variation.price as number,
+      variation: (variation.variation as string).trim(),
+      unitsPerCarton: 1,
+      unit: (variation.unit as string).trim(),
+      quantity: 0,
+      weightGrams: variation.weightGrams as number,
+      weightKg: (variation.weightGrams as number) / 1000,
       addToTemplate: body.addToTemplate === true,
-      createdAt: new Date(),
-    };
+      createdAt,
+    }));
     const session = context.client.startSession();
     try {
       await session.withTransaction(async () => {
-        await context.database.collection<InventoryProduct>("products").insertOne(product, { session });
-        await recordAuditLog(context.database, session, context.user, { action: "product.create", entityId: product.productId, details: { product: productAuditSnapshot(product) } });
+        await context.database.collection<InventoryProduct>("products").insertMany(products, { session });
+        for (const product of products) {
+          await recordAuditLog(context.database, session, context.user, { action: "product.create", entityId: product.productId, details: { product: productAuditSnapshot(product) } });
+        }
       });
     } finally {
       await session.endSession();
     }
-    response.status(201).json(product);
+    response.status(201).json({ products });
   } catch (error) {
     const duplicateMessage = duplicateProductMessage(error);
     if (duplicateMessage) {
