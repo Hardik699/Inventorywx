@@ -192,7 +192,7 @@ type PurchaseImage = {
 };
 type PurchaseImageSummary = Omit<PurchaseImage, "data">;
 
-type PurchaseSubmissionLine = TransferSubmissionLine & { unitPrice: number };
+type PurchaseSubmissionLine = TransferSubmissionLine & { unitPrice: number; newVariation?: { variation: string; weightGrams: number } };
 type PurchaseSubmission = {
   storeId: string;
   vendorName: string;
@@ -396,6 +396,18 @@ function validClosingStockSubmission(value: unknown): value is ClosingStockSubmi
     });
 }
 
+function purchaseSubmissionHasDuplicates(items: PurchaseSubmissionLine[]) {
+  const keys = items.map((item) => item.newVariation ? `${item.productId}\u0000${item.newVariation.variation.trim().toLocaleLowerCase()}` : item.productId);
+  return new Set(keys).size !== keys.length;
+}
+
+function validNewPurchaseVariation(value: unknown): value is { variation: string; weightGrams: number } {
+  if (!value || typeof value !== "object") return false;
+  const variation = value as Record<string, unknown>;
+  return typeof variation.variation === "string" && variation.variation.trim().length > 0 && variation.variation.trim().length <= 40 &&
+    typeof variation.weightGrams === "number" && Number.isFinite(variation.weightGrams) && variation.weightGrams >= 0;
+}
+
 function validPurchaseSubmission(value: unknown): value is PurchaseSubmission {
   if (!value || typeof value !== "object") return false;
   const body = value as Record<string, unknown>;
@@ -408,7 +420,8 @@ function validPurchaseSubmission(value: unknown): value is PurchaseSubmission {
       const line = item as Record<string, unknown>;
       return typeof line.productId === "string" && Number.isInteger(line.cartons) && (line.cartons as number) >= 0 &&
         Number.isInteger(line.extraQuantity) && (line.extraQuantity as number) >= 0 &&
-        typeof line.unitPrice === "number" && Number.isFinite(line.unitPrice) && line.unitPrice >= 0;
+        typeof line.unitPrice === "number" && Number.isFinite(line.unitPrice) && line.unitPrice >= 0 &&
+        (line.newVariation === undefined || validNewPurchaseVariation(line.newVariation));
     });
 }
 
@@ -2655,8 +2668,8 @@ export const createPurchase: RequestHandler = async (request, response) => {
     return;
   }
   const body = request.body;
-  if (new Set(body.items.map((item) => item.productId)).size !== body.items.length) {
-    response.status(400).json({ message: "Choose each product only once." });
+  if (purchaseSubmissionHasDuplicates(body.items)) {
+    response.status(400).json({ message: "Choose each product variation only once." });
     return;
   }
   try {
@@ -2677,18 +2690,69 @@ export const createPurchase: RequestHandler = async (request, response) => {
       response.status(400).json({ message: "Select an existing store or warehouse." });
       return;
     }
-    const products = await context.database.collection<InventoryProduct>("products").find({
-      productId: { $in: body.items.map((item) => item.productId) },
-      addToTemplate: true,
-    }).toArray();
-    const productById = new Map(products.map((product) => [product.productId, product]));
-    if (productById.size !== body.items.length) {
-      response.status(400).json({ message: "One or more selected products are unavailable or not enabled for templates." });
+    const productCollection = context.database.collection<InventoryProduct>("products");
+    const baseProducts = await productCollection.find({ productId: { $in: body.items.map((item) => item.productId) } }).toArray();
+    const productById = new Map<string, InventoryProduct>(baseProducts.map((product) => [product.productId, product]));
+    if (body.items.some((item) => !productById.has(item.productId))) {
+      response.status(400).json({ message: "One or more selected products are unavailable." });
       return;
     }
-    const items = buildPurchaseLines(body.items, productById);
+    const variationValues = [...new Set(body.items.flatMap((item) => item.newVariation ? [item.newVariation.variation.trim().toLocaleLowerCase()] : []))];
+    if (variationValues.length) {
+      const savedVariations = await context.database.collection<InventoryOption>("inventoryOptions").find({ kind: "variation", normalizedValue: { $in: variationValues } }).toArray();
+      const savedVariationNames = new Set(savedVariations.map((option) => option.normalizedValue));
+      if (variationValues.some((variation) => !savedVariationNames.has(variation))) {
+        response.status(400).json({ message: "Choose a saved variation option." });
+        return;
+      }
+    }
+    const createdProducts: InventoryProduct[] = [];
+    const resolvedItems: PurchaseSubmissionLine[] = [];
+    const variantCache = new Map<string, InventoryProduct[]>();
+    for (const item of body.items) {
+      const baseProduct = productById.get(item.productId)!;
+      if (!item.newVariation) {
+        resolvedItems.push(item);
+        continue;
+      }
+      const variation = item.newVariation.variation.trim();
+      const cacheKey = `${baseProduct.name}\u0000${baseProduct.category}`;
+      let variants = variantCache.get(cacheKey);
+      if (!variants) {
+        variants = await productCollection.find({ name: baseProduct.name, category: baseProduct.category }).toArray();
+        variantCache.set(cacheKey, variants);
+      }
+      const existingVariant = variants.find((product) => product.variation.toLocaleLowerCase() === variation.toLocaleLowerCase());
+      let selectedProduct = existingVariant;
+      if (!selectedProduct) {
+        selectedProduct = {
+          productId: productId(),
+          name: baseProduct.name,
+          category: baseProduct.category,
+          price: baseProduct.price,
+          variation,
+          unitsPerCarton: baseProduct.unitsPerCarton,
+          unit: baseProduct.unit,
+          quantity: 0,
+          weightGrams: item.newVariation.weightGrams,
+          weightKg: item.newVariation.weightGrams / 1000,
+          addToTemplate: baseProduct.addToTemplate === true,
+          createdAt: new Date(),
+        };
+        createdProducts.push(selectedProduct);
+        variants.push(selectedProduct);
+      }
+      productById.set(selectedProduct.productId, selectedProduct);
+      const { newVariation: _newVariation, ...resolvedItem } = item;
+      resolvedItems.push({ ...resolvedItem, productId: selectedProduct.productId });
+    }
+    if (new Set(resolvedItems.map((item) => item.productId)).size !== resolvedItems.length) {
+      response.status(400).json({ message: "Choose each product variation only once." });
+      return;
+    }
+    const items = buildPurchaseLines(resolvedItems, productById);
     if (!items.length) {
-      response.status(400).json({ message: "Enter cartons or extra quantity for at least one product." });
+      response.status(400).json({ message: "Enter a quantity of at least one for a product." });
       return;
     }
     const record: InventoryPurchase = {
@@ -2706,7 +2770,20 @@ export const createPurchase: RequestHandler = async (request, response) => {
       status: "pending",
       createdAt: new Date(),
     };
-    await context.database.collection<InventoryPurchase>("purchases").insertOne(record);
+    const session = context.client.startSession();
+    try {
+      await session.withTransaction(async () => {
+        if (createdProducts.length) {
+          await productCollection.insertMany(createdProducts, { session });
+          for (const product of createdProducts) {
+            await recordAuditLog(context.database, session, context.user, { action: "product.create", entityId: product.productId, details: { product: productAuditSnapshot(product), source: "purchase", purchaseId: record.purchaseId, billNumber: record.billNumber } });
+          }
+        }
+        await context.database.collection<InventoryPurchase>("purchases").insertOne(record, { session });
+      });
+    } finally {
+      await session.endSession();
+    }
     response.status(201).json(record);
   } catch {
     handleDatabaseError(response);
@@ -2720,8 +2797,8 @@ export const updatePurchase: RequestHandler = async (request, response) => {
     return;
   }
   const body = request.body;
-  if (new Set(body.items.map((item) => item.productId)).size !== body.items.length) {
-    response.status(400).json({ message: "Choose each product only once." });
+  if (purchaseSubmissionHasDuplicates(body.items)) {
+    response.status(400).json({ message: "Choose each product variation only once." });
     return;
   }
   try {
@@ -2749,10 +2826,8 @@ export const updatePurchase: RequestHandler = async (request, response) => {
       return;
     }
     const productIds = body.items.map((item) => item.productId);
-    const existingProductIds = existing.items.map((item) => item.productId);
     const products = await context.database.collection<InventoryProduct>("products").find({
       productId: { $in: productIds },
-      $or: [{ addToTemplate: true }, { productId: { $in: existingProductIds } }],
     }).toArray();
     const productById = new Map(products.map((product) => [product.productId, product]));
     if (productById.size !== body.items.length) {
