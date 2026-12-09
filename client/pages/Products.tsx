@@ -6,6 +6,7 @@ import { TablePagination, usePagination } from "@/components/TablePagination";
 import {
   ArrowLeft,
   Edit3,
+  History,
   Boxes,
   Check,
   ChevronDown,
@@ -17,6 +18,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 type OptionKind = "category" | "variation" | "unit";
 type InventoryOption = { kind: OptionKind; value: string };
@@ -47,6 +49,26 @@ type ProductDraft = {
   weightGrams: string;
   addToTemplate: boolean;
 };
+type ProductChangeLogEntry = {
+  auditLogId: string;
+  action: "product.create" | "product.update" | "product.delete";
+  actorUserId: string;
+  actorRole: string;
+  details: { before?: Record<string, unknown>; after?: Record<string, unknown>; product?: Record<string, unknown> };
+  createdAt: string;
+};
+
+const productAuditFields = [
+  ["productNumber", "Product number"],
+  ["name", "Name"],
+  ["category", "Category"],
+  ["price", "Price"],
+  ["variation", "Variation"],
+  ["unitsPerCarton", "Units per carton"],
+  ["unit", "Unit"],
+  ["weightGrams", "Weight (g)"],
+  ["addToTemplate", "Template"],
+] as const;
 
 const optionKinds: Record<OptionKind, string[]> = {
   category: ["General", "Electronics", "Grocery", "Apparel", "Home & kitchen"],
@@ -56,6 +78,12 @@ const optionKinds: Record<OptionKind, string[]> = {
 
 const inputClass = "h-12 w-full rounded-xl border border-white/[0.09] bg-[#020B1F] px-3.5 text-[13px] text-[#F1F5F9] outline-none transition placeholder:text-white/25 focus:border-[#2563EB]/60 focus:ring-4 focus:ring-[#2563EB]/[0.08]";
 const labelClass = "mb-2 block text-[11px] font-semibold text-white/65";
+
+function formatAuditValue(value: unknown) {
+  if (value === null || value === undefined || value === "") return "—";
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  return String(value);
+}
 
 function OptionSelect({
   kind,
@@ -125,6 +153,10 @@ export default function Products() {
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [changeLogProduct, setChangeLogProduct] = useState<Product | null>(null);
+  const [changeLogEntries, setChangeLogEntries] = useState<ProductChangeLogEntry[]>([]);
+  const [changeLogLoading, setChangeLogLoading] = useState(false);
+  const [changeLogError, setChangeLogError] = useState("");
   const [draft, setDraft] = useState<ProductDraft>({
     productId: "", productNumber: "", name: "", category: "", price: "", variation: "", unitsPerCarton: "1", unit: "", weightGrams: "0", addToTemplate: false,
   });
@@ -222,6 +254,24 @@ export default function Products() {
     }
   }
 
+  async function openProductChangeLog(product: Product) {
+    setChangeLogProduct(product);
+    setChangeLogEntries([]);
+    setChangeLogError("");
+    setChangeLogLoading(true);
+    try {
+      const response = await fetch(`/api/inventory/products/${encodeURIComponent(product.productId)}/change-log`, { credentials: "same-origin" });
+      if (response.status === 401) { navigate("/", { replace: true }); return; }
+      const result = await response.json() as ProductChangeLogEntry[] | { message?: string };
+      if (!response.ok) throw new Error(!Array.isArray(result) && result.message ? result.message : "Couldn't load product history.");
+      setChangeLogEntries(result as ProductChangeLogEntry[]);
+    } catch (loadError) {
+      setChangeLogError(loadError instanceof Error ? loadError.message : "Couldn't load product history.");
+    } finally {
+      setChangeLogLoading(false);
+    }
+  }
+
   async function removeProduct(product: Product) {
     if (!(await confirmWithPassword(`Delete ${product.name}? This cannot be undone.`))) return;
     setError("");
@@ -281,7 +331,7 @@ export default function Products() {
               <div className="overflow-hidden rounded-[16px] border border-white/[0.07] bg-[#020B1F]">
                 <div className="overflow-x-auto"><table className="w-full min-w-[850px] text-left">
                   <thead><tr className="border-b border-white/[0.07] text-[9px] font-semibold uppercase tracking-[0.14em] text-white/35"><th className="px-4 py-3.5">Product</th><th className="px-4 py-3.5">Category</th><th className="px-4 py-3.5">Price</th><th className="px-4 py-3.5">Variation</th><th className="px-4 py-3.5">Stock</th><th className="px-4 py-3.5">Weight / unit</th><th className="px-4 py-3.5">Product pain leb id</th><th className="px-4 py-3.5">ID</th><th className="px-4 py-3.5">Actions</th></tr></thead>
-                  <tbody>{pagedItems.map((product) => <tr key={product.productId} className="border-b border-white/[0.045] last:border-0 hover:bg-white/[0.02]"><td className="px-4 py-4"><p className="text-[11px] font-medium text-white/85">{product.name}</p><p className="mt-1 text-[9px] text-white/35">{product.unitsPerCarton} units / carton</p></td><td className="px-4 py-4 text-[10px] text-white/55">{product.category}</td><td className="px-4 py-4 text-[11px] font-medium text-white/75">₹{product.price.toFixed(2)}</td><td className="px-4 py-4 text-[10px] text-white/55">{product.variation}</td><td className="px-4 py-4 text-[10px] text-white/65">{product.quantity} {product.unit}</td><td className="px-4 py-4 text-[10px] text-white/55">{product.weightKg} kg</td><td className="px-4 py-4 font-mono text-[10px] text-white/65">{product.productNumber ?? "—"}</td><td className="px-4 py-4 font-mono text-[9px] text-[#2563EB]/75">{product.productId}</td><td className="px-4 py-3"><div className="flex items-center gap-1"><Link to={`/dashboard/products/${encodeURIComponent(product.productId)}/edit`} aria-label={`Edit ${product.name}`} className="grid h-10 w-10 place-items-center rounded-lg text-white/40 transition sm:h-8 sm:w-8 hover:bg-[#2563EB]/[0.1] hover:text-[#2563EB]"><Edit3 size={14} /></Link><button type="button" onClick={() => void removeProduct(product)} aria-label={`Delete ${product.name}`} className="grid h-10 w-10 place-items-center rounded-lg text-white/40 transition sm:h-8 sm:w-8 hover:bg-[#e58b7e]/[0.1] hover:text-[#f0a297]"><Trash2 size={14} /></button></div></td></tr>)}</tbody>
+                  <tbody>{pagedItems.map((product) => <tr key={product.productId} className="border-b border-white/[0.045] last:border-0 hover:bg-white/[0.02]"><td className="px-4 py-4"><p className="text-[11px] font-medium text-white/85">{product.name}</p><p className="mt-1 text-[9px] text-white/35">{product.unitsPerCarton} units / carton</p></td><td className="px-4 py-4 text-[10px] text-white/55">{product.category}</td><td className="px-4 py-4 text-[11px] font-medium text-white/75">₹{product.price.toFixed(2)}</td><td className="px-4 py-4 text-[10px] text-white/55">{product.variation}</td><td className="px-4 py-4 text-[10px] text-white/65">{product.quantity} {product.unit}</td><td className="px-4 py-4 text-[10px] text-white/55">{product.weightKg} kg</td><td className="px-4 py-4 font-mono text-[10px] text-white/65">{product.productNumber ?? "—"}</td><td className="px-4 py-4 font-mono text-[9px] text-[#2563EB]/75">{product.productId}</td><td className="px-4 py-3"><div className="flex items-center gap-1"><Link to={`/dashboard/products/${encodeURIComponent(product.productId)}/edit`} aria-label={`Edit ${product.name}`} className="grid h-10 w-10 place-items-center rounded-lg text-white/40 transition sm:h-8 sm:w-8 hover:bg-[#2563EB]/[0.1] hover:text-[#2563EB]"><Edit3 size={14} /></Link><button type="button" onClick={() => void openProductChangeLog(product)} aria-label={`View change log for ${product.name}`} title="Change log" className="grid h-10 w-10 place-items-center rounded-lg text-white/40 transition sm:h-8 sm:w-8 hover:bg-[#2563EB]/[0.1] hover:text-[#2563EB]"><History size={14} /></button><button type="button" onClick={() => void removeProduct(product)} aria-label={`Delete ${product.name}`} className="grid h-10 w-10 place-items-center rounded-lg text-white/40 transition sm:h-8 sm:w-8 hover:bg-[#e58b7e]/[0.1] hover:text-[#f0a297]"><Trash2 size={14} /></button></div></td></tr>)}</tbody>
                 </table></div>
                 <TablePagination page={page} pageCount={pageCount} pageSize={pageSize} totalItems={totalItems} onPageChange={setPage} onPageSizeChange={setPageSize} />
               </div>
@@ -295,6 +345,27 @@ export default function Products() {
             )}
           </div>
         )}
+        <Dialog open={changeLogProduct !== null} onOpenChange={(open) => { if (!open) setChangeLogProduct(null); }}>
+          <DialogContent className="max-h-[85vh] w-[calc(100%_-_2rem)] overflow-hidden border-white/[0.08] bg-[#020B1F] text-[#F1F5F9] sm:max-w-2xl">
+            <DialogHeader>
+              <DialogTitle className="text-[17px]">Product change log</DialogTitle>
+              <DialogDescription className="text-[11px] text-white/45">{changeLogProduct?.name} · showing the latest 100 changes</DialogDescription>
+            </DialogHeader>
+            <div className="max-h-[65vh] space-y-3 overflow-y-auto pr-1">
+              {changeLogLoading ? <div className="flex min-h-28 items-center justify-center"><LoaderCircle size={18} className="animate-spin text-[#2563EB]" /></div> : changeLogError ? <p role="alert" className="rounded-lg border border-[#e58b7e]/20 bg-[#e58b7e]/[0.06] p-3 text-[11px] text-[#f0a297]">{changeLogError}</p> : changeLogEntries.length ? changeLogEntries.map((entry) => {
+                const before = entry.details.before ?? {};
+                const after = entry.details.after ?? {};
+                const snapshot = entry.details.product ?? (entry.action === "product.create" ? after : before);
+                const fields = entry.action === "product.update" ? productAuditFields.filter(([field]) => before[field] !== after[field]) : productAuditFields;
+                const actionLabel = entry.action === "product.create" ? "Product created" : entry.action === "product.update" ? "Product updated" : "Product deleted";
+                return <article key={entry.auditLogId} className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-3.5">
+                  <div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="text-[11px] font-semibold">{actionLabel}</h3><p className="mt-1 text-[10px] text-white/45">{entry.actorUserId} · {entry.actorRole}</p></div><time className="text-[10px] text-white/40">{new Date(entry.createdAt).toLocaleString()}</time></div>
+                  <div className="mt-3 grid gap-x-5 gap-y-2 sm:grid-cols-2">{fields.map(([field, label]) => <div key={field} className="min-w-0 text-[10px]"><span className="text-white/40">{label}: </span>{entry.action === "product.update" ? <span className="break-words text-white/75">{formatAuditValue(before[field])} <span className="text-[#2563EB]">→</span> {formatAuditValue(after[field])}</span> : <span className="break-words text-white/75">{formatAuditValue(snapshot[field])}</span>}</div>)}</div>
+                </article>;
+              }) : <p className="rounded-lg border border-dashed border-white/[0.08] p-5 text-center text-[11px] text-white/45">No change history recorded for this product yet.</p>}
+            </div>
+          </DialogContent>
+        </Dialog>
       </section>
     </InventoryLayout>
   );

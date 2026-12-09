@@ -563,6 +563,9 @@ function canAccessPurchase(user: { role: string; storeId?: string }, purchase: P
 }
 
 type AuditLogAction =
+  | "product.create"
+  | "product.update"
+  | "product.delete"
   | "stock_transfer.create"
   | "stock_transfer.update"
   | "stock_transfer.delete"
@@ -652,6 +655,40 @@ export const listProducts: RequestHandler = async (request, response) => {
   }
 };
 
+export const listProductChangeLog: RequestHandler = async (request, response) => {
+  const requestedProductId = String(request.params.productId ?? "");
+  if (!/^PRD-\d{4}-[A-F0-9]{12}$/.test(requestedProductId)) {
+    response.status(400).json({ message: "Invalid product ID." });
+    return;
+  }
+  try {
+    const context = await authorize(request, response);
+    if (!context) return;
+    const changes = await context.database.collection<AuditLogRecord>("auditLogs").find({
+      entityId: requestedProductId,
+      action: { $in: ["product.create", "product.update", "product.delete"] },
+    }, { projection: { _id: 0, auditLogId: 1, action: 1, actorUserId: 1, actorRole: 1, details: 1, createdAt: 1 } }).sort({ createdAt: -1 }).limit(100).toArray();
+    response.status(200).json(changes);
+  } catch {
+    handleDatabaseError(response);
+  }
+};
+
+function productAuditSnapshot(product: InventoryProduct) {
+  return {
+    productId: product.productId,
+    productNumber: product.productNumber ?? null,
+    name: product.name,
+    category: product.category,
+    price: product.price,
+    variation: product.variation,
+    unitsPerCarton: product.unitsPerCarton,
+    unit: product.unit,
+    weightGrams: product.weightGrams,
+    addToTemplate: product.addToTemplate === true,
+  };
+}
+
 function duplicateProductMessage(error: unknown) {
   if (!error || typeof error !== "object" || !("code" in error) || error.code !== 11000) return undefined;
   const keyPattern = "keyPattern" in error && error.keyPattern && typeof error.keyPattern === "object" ? error.keyPattern : {};
@@ -686,7 +723,15 @@ export const createProduct: RequestHandler = async (request, response) => {
       addToTemplate: body.addToTemplate === true,
       createdAt: new Date(),
     };
-    await context.database.collection<InventoryProduct>("products").insertOne(product);
+    const session = context.client.startSession();
+    try {
+      await session.withTransaction(async () => {
+        await context.database.collection<InventoryProduct>("products").insertOne(product, { session });
+        await recordAuditLog(context.database, session, context.user, { action: "product.create", entityId: product.productId, details: { product: productAuditSnapshot(product) } });
+      });
+    } finally {
+      await session.endSession();
+    }
     response.status(201).json(product);
   } catch (error) {
     const duplicateMessage = duplicateProductMessage(error);
@@ -700,7 +745,7 @@ export const createProduct: RequestHandler = async (request, response) => {
 
 export const updateProduct: RequestHandler = async (request, response) => {
   const body = request.body as Record<string, unknown>;
-  const routeId = request.params.productId;
+  const routeId = String(request.params.productId ?? "");
   if (!body || typeof body !== "object" || !validProduct(body) || body.productId !== routeId) {
     response.status(400).json({ message: "Check the product details and try again." });
     return;
@@ -712,22 +757,40 @@ export const updateProduct: RequestHandler = async (request, response) => {
       response.status(400).json({ message: "Select a saved category, variation, and unit." });
       return;
     }
-    const result = await context.database.collection<InventoryProduct>("products").updateOne(
-      { productId: routeId },
-      { $set: {
-        ...(typeof body.productNumber === "number" ? { productNumber: body.productNumber } : {}),
-        name: (body.name as string).trim(),
-        category: (body.category as string).trim(),
-        price: body.price as number,
-        variation: (body.variation as string).trim(),
-        unitsPerCarton: body.unitsPerCarton as number,
-        unit: (body.unit as string).trim(),
-        weightGrams: body.weightGrams as number,
-        weightKg: (body.weightGrams as number) / 1000,
-        addToTemplate: body.addToTemplate === true,
-      }, ...(body.productNumber === null ? { $unset: { productNumber: "" } } : {}) },
-    );
-    if (!result.matchedCount) {
+    const products = context.database.collection<InventoryProduct>("products");
+    const session = context.client.startSession();
+    let productFound = false;
+    try {
+      await session.withTransaction(async () => {
+        const existing = await products.findOne({ productId: routeId }, { session });
+        if (!existing) return;
+        productFound = true;
+        const changes = {
+          ...(typeof body.productNumber === "number" ? { productNumber: body.productNumber } : {}),
+          name: (body.name as string).trim(),
+          category: (body.category as string).trim(),
+          price: body.price as number,
+          variation: (body.variation as string).trim(),
+          unitsPerCarton: body.unitsPerCarton as number,
+          unit: (body.unit as string).trim(),
+          weightGrams: body.weightGrams as number,
+          weightKg: (body.weightGrams as number) / 1000,
+          addToTemplate: body.addToTemplate === true,
+        };
+        const before = productAuditSnapshot(existing);
+        const after = productAuditSnapshot({ ...existing, ...changes, ...(body.productNumber === null ? { productNumber: undefined } : {}) });
+        const changed = Object.keys(after).some((key) => before[key as keyof typeof before] !== after[key as keyof typeof after]);
+        await products.updateOne(
+          { productId: routeId },
+          { $set: changes, ...(body.productNumber === null ? { $unset: { productNumber: "" } } : {}) },
+          { session },
+        );
+        if (changed) await recordAuditLog(context.database, session, context.user, { action: "product.update", entityId: routeId, details: { before, after } });
+      });
+    } finally {
+      await session.endSession();
+    }
+    if (!productFound) {
       response.status(404).json({ message: "Product not found." });
       return;
     }
@@ -743,11 +806,24 @@ export const updateProduct: RequestHandler = async (request, response) => {
 };
 
 export const deleteProduct: RequestHandler = async (request, response) => {
+  const routeId = String(request.params.productId ?? "");
   try {
     const context = await authorize(request, response);
     if (!context) return;
-    const result = await context.database.collection<InventoryProduct>("products").deleteOne({ productId: request.params.productId });
-    if (!result.deletedCount) {
+    const products = context.database.collection<InventoryProduct>("products");
+    const session = context.client.startSession();
+    let deletedProduct: InventoryProduct | null = null;
+    try {
+      await session.withTransaction(async () => {
+        deletedProduct = await products.findOne({ productId: routeId }, { session });
+        if (!deletedProduct) return;
+        await products.deleteOne({ productId: routeId }, { session });
+        await recordAuditLog(context.database, session, context.user, { action: "product.delete", entityId: routeId, details: { product: productAuditSnapshot(deletedProduct) } });
+      });
+    } finally {
+      await session.endSession();
+    }
+    if (!deletedProduct) {
       response.status(404).json({ message: "Product not found." });
       return;
     }

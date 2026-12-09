@@ -4,7 +4,7 @@ import cors from "cors";
 import { handleDemo } from "./routes/demo";
 import { currentUser, createManagedUser, deleteManagedUser, listLoginLogs, listManagedUsers, login, logout, register, resetManagedUserPassword, updateManagedUser } from "./routes/auth";
 import { deleteAllWebsiteOrderImports, deleteWebsiteOrderImport, importWebsiteOrders, exportWebsiteLocationSaleReport, getWebsiteOrderDashboard, listWebsiteColumnValues, listWebsiteLocationSaleReport, listWebsiteOrderImports } from "./routes/websiteOrders";
-import { listPurchases, countPendingApprovals, createPurchase, updatePurchase, deletePurchase, decidePurchase, createProduct, updateProduct, deleteProduct, createOption, updateOption, deleteOption, listProducts, listOptions, nextProductId, createStore, listStores, getLastStockUpdate, saveLastStockUpdate, nextStoreId, updateStore, deleteStore, createStockTransfer, updateStockTransfer, deleteStockTransfer, listStockTransfers, summarizeStoreTransfers, nextClosingStockId, listClosingStocks, createClosingStock, updateClosingStock, deleteClosingStock, decideClosingStock, liveClosingStock, dailyVariationReport, storeInOutReport, listSalesImports, deleteSalesImport, listSalesReport, importSalesWorkbook, listTransferImages, uploadTransferImage, getTransferImage, deleteTransferImage, listClosingStockImages, uploadClosingStockImage, getClosingStockImage, deleteClosingStockImage, listPurchaseImages, uploadPurchaseImage, getPurchaseImage, deletePurchaseImage } from "./routes/inventory";
+import { listPurchases, countPendingApprovals, createPurchase, updatePurchase, deletePurchase, decidePurchase, createProduct, updateProduct, deleteProduct, createOption, updateOption, deleteOption, listProducts, listProductChangeLog, listOptions, nextProductId, createStore, listStores, getLastStockUpdate, saveLastStockUpdate, nextStoreId, updateStore, deleteStore, createStockTransfer, updateStockTransfer, deleteStockTransfer, listStockTransfers, summarizeStoreTransfers, nextClosingStockId, listClosingStocks, createClosingStock, updateClosingStock, deleteClosingStock, decideClosingStock, liveClosingStock, dailyVariationReport, storeInOutReport, listSalesImports, deleteSalesImport, listSalesReport, importSalesWorkbook, listTransferImages, uploadTransferImage, getTransferImage, deleteTransferImage, listClosingStockImages, uploadClosingStockImage, getClosingStockImage, deleteClosingStockImage, listPurchaseImages, uploadPurchaseImage, getPurchaseImage, deletePurchaseImage } from "./routes/inventory";
 
 export function createServer() {
   const app = express();
@@ -58,6 +58,7 @@ export function createServer() {
   app.post("/api/auth/logout", logout);
 
   app.get("/api/inventory/products", listProducts);
+  app.get("/api/inventory/products/:productId/change-log", listProductChangeLog);
   app.get("/api/inventory/products/next-id", nextProductId);
   app.post("/api/inventory/products", createProduct);
   app.put("/api/inventory/products/:productId", updateProduct);
