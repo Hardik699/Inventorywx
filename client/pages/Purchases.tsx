@@ -131,7 +131,7 @@ function PurchaseList() {
           <div className="mb-4 divide-y divide-white/[0.07] overflow-hidden rounded-[16px] border border-white/[0.07] bg-[#020B1F] 2xl:hidden">
             {purchasePagination.pagedItems.map((record) => <article key={record.purchaseId} className="p-4 sm:p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0"><p className="text-[13px] font-semibold text-white/85">Bill {record.billNumber}</p><p className="mt-1 text-[11px] text-white/55">{new Date(record.purchaseDate).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</p><p className="mt-1 break-all font-mono text-[9px] text-white/35">{record.purchaseId}</p></div>
+                <Link to={`/dashboard/purchases/${encodeURIComponent(record.purchaseId)}`} aria-label={`Open purchase order ${record.billNumber}`} className="group min-w-0 flex-1 rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#2563EB]/60"><p className="text-[13px] font-semibold text-white/85 group-hover:text-[#2563EB]">Bill {record.billNumber}</p><p className="mt-1 text-[11px] text-white/55">{new Date(record.purchaseDate).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</p><p className="mt-1 break-all font-mono text-[9px] text-white/35">{record.purchaseId}</p></Link>
                 <span className={`inline-flex shrink-0 rounded-full border px-2.5 py-1 text-[10px] capitalize ${statusClasses[record.status]}`}>{record.status}</span>
               </div>
               <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-[11px] sm:grid-cols-3">
@@ -150,8 +150,8 @@ function PurchaseList() {
             <table className="w-full min-w-[980px] text-left">
               <thead><tr className="border-b border-white/[0.07] text-[9px] font-semibold uppercase tracking-[0.14em] text-white/35"><th className="px-4 py-3.5">Date &amp; time</th><th className="px-4 py-3.5">Bill no.</th><th className="px-4 py-3.5">Vendor</th><th className="px-4 py-3.5">Warehouse</th><th className="px-4 py-3.5">Products</th><th className="px-4 py-3.5">Total qty</th><th className="px-4 py-3.5">Weight</th><th className="px-4 py-3.5">Status</th><th className="px-4 py-3.5">Actions</th></tr></thead>
               <tbody>{purchasePagination.pagedItems.map((record) => <tr key={record.purchaseId} className="border-b border-white/[0.045] last:border-0 hover:bg-white/[0.02]">
-                <td className="px-4 py-4"><p className="text-[10px] text-white/75">{new Date(record.purchaseDate).toLocaleString()}</p><p className="mt-1 font-mono text-[9px] text-white/40">{record.purchaseId}</p></td>
-                <td className="px-4 py-4 font-mono text-[10px] text-white/65">{record.billNumber}</td>
+                <td className="px-4 py-4"><Link to={`/dashboard/purchases/${encodeURIComponent(record.purchaseId)}`} aria-label={`Open purchase order ${record.billNumber}`} className="group block rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#2563EB]/60"><p className="text-[10px] text-white/75 group-hover:text-[#2563EB]">{new Date(record.purchaseDate).toLocaleString()}</p><p className="mt-1 font-mono text-[9px] text-white/40">{record.purchaseId}</p></Link></td>
+                <td className="px-4 py-4 font-mono text-[10px] text-white/65"><Link to={`/dashboard/purchases/${encodeURIComponent(record.purchaseId)}`} aria-label={`Open purchase order ${record.billNumber}`} className="rounded-sm transition-colors hover:text-[#2563EB] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#2563EB]/60">{record.billNumber}</Link></td>
                 <td className="px-4 py-4 text-[10px] text-white/65">{record.vendorName}</td>
                 <td className="px-4 py-4 text-[10px] text-white/65"><span className="inline-flex items-center gap-1.5"><MapPin size={12} className="text-white/30" />{record.storeName}</span></td>
                 <td className="px-4 py-4 text-[10px] text-white/60">{record.items.map((item) => `${item.name} (${item.variation})`).join(", ")}</td>
@@ -173,6 +173,62 @@ function PurchaseList() {
           <p className="mt-2 max-w-[320px] text-[11px] leading-5 text-white/40">Record a vendor purchase to send it to an administrator for approval.</p>
           <Link to="/dashboard/purchases/new" className="mt-5 inline-flex h-10 items-center gap-2 rounded-xl bg-[#2563EB] px-4 text-[10px] font-semibold text-white transition hover:bg-[#2563EB]/90"><Plus size={14} /> Add first purchase</Link>
         </div>
+      )}
+    </div>
+  );
+}
+
+function PurchaseDetail() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const purchaseId = decodeURIComponent(location.pathname.split("/").pop() ?? "");
+  const [purchase, setPurchase] = useState<PurchaseRecord | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    async function loadPurchase() {
+      try {
+        const response = await fetch("/api/inventory/purchases", { credentials: "same-origin" });
+        if (response.status === 401) {
+          navigate("/", { replace: true });
+          return;
+        }
+        const result = await response.json() as PurchaseRecord[] | { message?: string };
+        if (!response.ok) throw new Error(!Array.isArray(result) && result.message ? result.message : "Couldn't load this purchase order.");
+        if (active) setPurchase((result as PurchaseRecord[]).find((record) => record.purchaseId === purchaseId) ?? null);
+      } catch (loadError) {
+        if (active) setError(loadError instanceof Error ? loadError.message : "Couldn't load this purchase order.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void loadPurchase();
+    return () => { active = false; };
+  }, [navigate, purchaseId]);
+
+  return (
+    <div className="mx-auto max-w-[1100px]">
+      <Link to="/dashboard/purchases" className="inline-flex items-center gap-2 text-[11px] font-medium text-white/45 transition hover:text-white"><ArrowLeft size={14} /> Back to Purchases</Link>
+      {loading ? <div className="mt-6 flex min-h-[220px] items-center justify-center rounded-[18px] border border-white/[0.07] bg-[#020B1F]"><LoaderCircle size={20} className="animate-spin text-[#2563EB]" /></div> : error ? <p role="alert" className="mt-6 rounded-xl border border-[#e58b7e]/20 bg-[#e58b7e]/[0.06] px-3.5 py-3 text-[11px] text-[#f0a297]">{error}</p> : !purchase ? <div className="mt-6 rounded-[16px] border border-dashed border-white/[0.1] bg-[#020B1F]/60 px-5 py-10 text-center"><h1 className="text-[14px] font-semibold">Purchase order not found</h1><p className="mt-2 text-[11px] text-white/40">This purchase may have been removed or is not available to your account.</p></div> : (
+        <>
+          <div className="mb-6 mt-6 flex flex-wrap items-end justify-between gap-4">
+            <div><p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#2563EB]">Purchase order</p><h1 className="mt-2 font-sans text-[30px] font-semibold tracking-[-0.05em] sm:text-[36px]">Bill {purchase.billNumber}</h1><p className="mt-2 font-mono text-[10px] text-white/40">{purchase.purchaseId}</p></div>
+            <div className="flex items-center gap-3"><span className={`inline-flex rounded-full border px-3 py-1.5 text-[10px] capitalize ${statusClasses[purchase.status]}`}>{purchase.status}</span>{purchase.status !== "confirmed" && <Link to={`/dashboard/purchases/${encodeURIComponent(purchase.purchaseId)}/edit`} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#2563EB] px-4 text-[11px] font-semibold text-white transition hover:bg-[#2563EB]/90"><Edit3 size={14} /> Edit order</Link>}</div>
+          </div>
+          <div className="mb-5 grid gap-3 rounded-[16px] border border-white/[0.07] bg-[#020B1F] p-4 sm:grid-cols-2 xl:grid-cols-4">
+            <div><p className="text-[9px] font-semibold uppercase tracking-wide text-white/35">Date &amp; time</p><p className="mt-1.5 text-[11px] text-white/75">{new Date(purchase.purchaseDate).toLocaleString()}</p></div>
+            <div><p className="text-[9px] font-semibold uppercase tracking-wide text-white/35">Vendor</p><p className="mt-1.5 text-[11px] text-white/75">{purchase.vendorName}</p></div>
+            <div><p className="text-[9px] font-semibold uppercase tracking-wide text-white/35">Warehouse</p><p className="mt-1.5 text-[11px] text-white/75">{purchase.storeName}</p></div>
+            <div><p className="text-[9px] font-semibold uppercase tracking-wide text-white/35">Total quantity / weight</p><p className="mt-1.5 font-mono text-[11px] text-white/75">{formatQuantity(purchase.totalQuantity)} pcs · {formatWeight(purchase.totalWeightKg)} kg</p></div>
+          </div>
+          <div className="overflow-hidden rounded-[16px] border border-white/[0.07] bg-[#020B1F]">
+            <div className="border-b border-white/[0.07] px-4 py-3.5"><h2 className="text-[11px] font-semibold">Products in this order</h2></div>
+            <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-left"><thead><tr className="border-b border-white/[0.07] text-[9px] font-semibold uppercase tracking-[0.14em] text-white/35"><th className="px-4 py-3">Product</th><th className="px-4 py-3">Variation</th><th className="px-4 py-3">Cartons</th><th className="px-4 py-3">Extra qty</th><th className="px-4 py-3">Total qty</th><th className="px-4 py-3">Weight</th></tr></thead><tbody>{purchase.items.map((item) => <tr key={`${item.productId}-${item.variation}`} className="border-b border-white/[0.045] last:border-0"><td className="px-4 py-3.5 text-[10px] text-white/75">{item.name}</td><td className="px-4 py-3.5 text-[10px] text-white/60">{item.variation}</td><td className="px-4 py-3.5 font-mono text-[10px] text-white/65">{formatQuantity(item.cartons)}</td><td className="px-4 py-3.5 font-mono text-[10px] text-white/65">{formatQuantity(item.extraQuantity)}</td><td className="px-4 py-3.5 font-mono text-[10px] text-[#2563EB]">{formatQuantity(item.totalQuantity)}</td><td className="px-4 py-3.5 font-mono text-[10px] text-white/65">{formatWeight(item.totalWeightKg)} kg</td></tr>)}</tbody></table></div>
+            <div className="flex flex-wrap justify-end gap-x-8 gap-y-2 border-t border-white/[0.07] px-4 py-4 text-[11px]"><span className="text-white/45">Total quantity <strong className="ml-2 font-mono text-[#2563EB]">{formatQuantity(purchase.totalQuantity)}</strong></span><span className="text-white/45">Total weight <strong className="ml-2 font-mono text-white/75">{formatWeight(purchase.totalWeightKg)} kg</strong></span></div>
+          </div>
+        </>
       )}
     </div>
   );
@@ -423,5 +479,6 @@ function PurchaseForm() {
 export default function Purchases() {
   const location = useLocation();
   const isFormPage = location.pathname === "/dashboard/purchases/new" || location.pathname.endsWith("/edit");
-  return <InventoryLayout><section className="flex-1 px-4 py-7 sm:px-7 sm:py-9 lg:px-10">{isFormPage ? <PurchaseForm /> : <PurchaseList />}</section></InventoryLayout>;
+  const isDetailPage = /^\/dashboard\/purchases\/[^/]+$/.test(location.pathname);
+  return <InventoryLayout><section className="flex-1 px-4 py-7 sm:px-7 sm:py-9 lg:px-10">{isFormPage ? <PurchaseForm /> : isDetailPage ? <PurchaseDetail /> : <PurchaseList />}</section></InventoryLayout>;
 }
