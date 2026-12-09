@@ -342,20 +342,33 @@ function PurchaseForm() {
     return [...new Map(matches.map((product) => [`${product.name}\u0000${product.category}`, product])).values()];
   }
 
-  function variationsForRow(row: Pick<DraftRow, "productName" | "category" | "productId">) {
-    return products.filter((product) => product.name === row.productName && (!row.category || product.category === row.category) && (!selectedProductIds.has(product.productId) || product.productId === row.productId));
+  function variationsForRow(row: Pick<DraftRow, "productName" | "category">) {
+    return products.filter((product) => product.name === row.productName && (!row.category || product.category === row.category));
   }
 
   function updateRow(rowId: string, changes: Partial<DraftRow>) {
     setRows((current) => current.map((row) => row.rowId === rowId ? { ...row, ...changes } : row));
   }
 
-  function chooseProductGroup(rowId: string, product: Product) {
-    updateRow(rowId, { searchTerm: product.name, productName: product.name, category: product.category, productId: "", unitPrice: "", quantity: "" });
+  function chooseProductGroup(row: Pick<DraftRow, "rowId" | "productId">, product: Product) {
+    const availableVariations = products.filter((item) =>
+      item.name === product.name && item.category === product.category &&
+      (!selectedProductIds.has(item.productId) || item.productId === row.productId)
+    );
+    const singleVariation = availableVariations.length === 1 ? availableVariations[0] : undefined;
+    updateRow(row.rowId, {
+      searchTerm: product.name,
+      productName: product.name,
+      category: product.category,
+      productId: singleVariation?.productId ?? "",
+      unitPrice: singleVariation ? String(singleVariation.price) : "",
+      quantity: "",
+    });
     setActiveSearchRowId("");
   }
 
   function chooseVariation(rowId: string, productId: string) {
+    if (selectedProductIds.has(productId) && rows.find((row) => row.rowId === rowId)?.productId !== productId) return;
     const product = productsById.get(productId);
     if (!product) return;
     updateRow(rowId, { productId, unitPrice: String(product.price) });
@@ -478,18 +491,18 @@ function PurchaseForm() {
             <div className="space-y-3">
               {calculatedRows.map((row, index) => <article key={row.rowId} className="rounded-xl border border-white/[0.07] bg-[#020B1F] p-3.5 sm:p-4">
                 <div className="mb-4 flex items-center justify-between"><p className="text-[11px] font-semibold text-white/65">Product {index + 1}</p>{rows.length > 1 && <button type="button" onClick={() => setRows((current) => current.filter((item) => item.rowId !== row.rowId))} aria-label={`Remove product ${index + 1}`} className="grid h-9 w-9 place-items-center rounded-lg text-white/40 transition hover:bg-[#e58b7e]/[0.1] hover:text-[#f0a297]"><Trash2 size={14} /></button>}</div>
-                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
+                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-7">
                   <div className="relative xl:col-span-2">
                     <label htmlFor={`purchase-product-search-${row.rowId}`} className={labelClass}>Search product</label>
                     <div className="relative"><Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-white/30" /><input id={`purchase-product-search-${row.rowId}`} role="combobox" aria-expanded={activeSearchRowId === row.rowId} aria-controls={`purchase-product-options-${row.rowId}`} autoComplete="off" value={row.searchTerm} onFocus={() => setActiveSearchRowId(row.rowId)} onBlur={() => setActiveSearchRowId("")} onChange={(event) => { updateRow(row.rowId, { searchTerm: event.target.value, productName: "", productId: "", unitPrice: "", quantity: "" }); setActiveSearchRowId(row.rowId); }} placeholder="Type product name" className={`${inputClass} pl-9`} /></div>
-                    {activeSearchRowId === row.rowId && <div id={`purchase-product-options-${row.rowId}`} role="listbox" className="absolute inset-x-0 top-full z-20 mt-1 max-h-56 overflow-y-auto rounded-xl border border-white/[0.1] bg-[#071329] p-1 shadow-xl">{matchingProductGroups(row).slice(0, 12).map((product) => <button key={`${product.name}-${product.category}`} type="button" role="option" aria-selected={row.productName === product.name && row.category === product.category} onMouseDown={(event) => event.preventDefault()} onClick={() => chooseProductGroup(row.rowId, product)} className="block w-full rounded-lg px-3 py-2 text-left text-[11px] text-white/75 transition hover:bg-white/[0.06]"><span className="block font-medium">{product.name}</span><span className="mt-0.5 block text-[9px] text-white/40">{product.category}</span></button>)}{matchingProductGroups(row).length === 0 && <p className="px-3 py-3 text-[10px] text-white/40">No matching products</p>}</div>}
+                    {activeSearchRowId === row.rowId && <div id={`purchase-product-options-${row.rowId}`} role="listbox" className="absolute inset-x-0 top-full z-20 mt-1 max-h-56 overflow-y-auto rounded-xl border border-white/[0.1] bg-[#071329] p-1 shadow-xl">{matchingProductGroups(row).slice(0, 12).map((product) => <button key={`${product.name}-${product.category}`} type="button" role="option" aria-selected={row.productName === product.name && row.category === product.category} onMouseDown={(event) => event.preventDefault()} onClick={() => chooseProductGroup(row, product)} className="block w-full rounded-lg px-3 py-2 text-left text-[11px] text-white/75 transition hover:bg-white/[0.06]"><span className="block font-medium">{product.name}</span><span className="mt-0.5 block text-[9px] text-white/40">{product.category}</span></button>)}{matchingProductGroups(row).length === 0 && <p className="px-3 py-3 text-[10px] text-white/40">No matching products</p>}</div>}
                   </div>
                   <label className="text-[10px] font-medium text-white/50">Category<select aria-label={`Product ${index + 1} category`} value={row.category} onChange={(event) => updateRow(row.rowId, { category: event.target.value, searchTerm: "", productName: "", productId: "", unitPrice: "", quantity: "" })} className={`${inputClass} mt-1.5 appearance-none`}><option value="">All categories</option>{categories.map((category) => <option key={category} value={category}>{category}</option>)}</select></label>
-                  <label className="text-[10px] font-medium text-white/50">Variation<select aria-label={`Product ${index + 1} variation`} required value={row.productId} disabled={!row.productName} onChange={(event) => chooseVariation(row.rowId, event.target.value)} className={`${inputClass} mt-1.5 appearance-none disabled:opacity-50`}><option value="">{row.productName ? "Select variation" : "Select product first"}</option>{variationsForRow(row).map((product) => <option key={product.productId} value={product.productId}>{product.variation}</option>)}</select></label>
+                  <label className="text-[10px] font-medium text-white/50">Variation<select aria-label={`Product ${index + 1} variation`} required value={row.productId} disabled={!row.productName} onChange={(event) => chooseVariation(row.rowId, event.target.value)} className={`${inputClass} mt-1.5 appearance-none disabled:opacity-50`}><option value="">{row.productName ? "Select variation" : "Select product first"}</option>{variationsForRow(row).map((product) => <option key={product.productId} value={product.productId} disabled={selectedProductIds.has(product.productId) && product.productId !== row.productId}>{product.variation || "Default"}</option>)}</select></label>
                   <label className="text-[10px] font-medium text-white/50">Price<input aria-label={`Product ${index + 1} purchase price`} required min="0" step="0.01" type="number" disabled={!row.productId} value={row.unitPrice} onChange={(event) => updateRow(row.rowId, { unitPrice: event.target.value })} className={`${inputClass} mt-1.5 disabled:opacity-50`} /></label>
                   <label className="text-[10px] font-medium text-white/50">Quantity<input aria-label={`Product ${index + 1} quantity`} required min="1" step="1" type="number" disabled={!row.productId} value={row.quantity} onChange={(event) => updateRow(row.rowId, { quantity: event.target.value })} placeholder="0" className={`${inputClass} mt-1.5 disabled:opacity-50`} /></label>
+                  <div className="rounded-xl border border-[#2563EB]/20 bg-[#2563EB]/[0.05] px-3 py-2"><p className="text-[9px] font-medium text-white/45">Total amount</p><p className="mt-1.5 font-mono text-[12px] font-semibold text-[#2563EB]">{formatAmount(row.lineAmount)}</p></div>
                 </div>
-                <div className="mt-3 flex justify-between border-t border-white/[0.06] pt-3 text-[10px] text-white/45"><span>Line amount</span><strong className="font-mono text-[#2563EB]">{formatAmount(row.lineAmount)}</strong></div>
               </article>)}
             </div>
             <button type="button" onClick={() => setRows((current) => [...current, newDraftRow()])} className="mt-3 inline-flex h-10 items-center gap-2 rounded-xl border border-white/[0.09] px-3.5 text-[11px] font-medium text-white/65 transition hover:border-[#2563EB]/40 hover:text-[#2563EB]"><Plus size={14} /> Add Product</button>
