@@ -8,9 +8,9 @@ import ImageAttachmentPicker from "@/components/ImageAttachmentPicker";
 import { uploadImageFiles } from "@/lib/imageUpload";
 
 type Store = { storeId: string; name: string };
-type Product = { productId: string; name: string; category: string; variation: string; unitsPerCarton: number; unit: string; weightGrams: number; addToTemplate?: boolean };
+type Product = { productId: string; name: string; category: string; price: number; variation: string; unitsPerCarton: number; unit: string; weightGrams: number; addToTemplate?: boolean };
 type Option = { kind: string; value: string };
-type PurchaseLine = { productId: string; name: string; variation: string; cartons: number; extraQuantity: number; totalQuantity: number; totalWeightKg: number };
+type PurchaseLine = { productId: string; name: string; variation: string; cartons: number; extraQuantity: number; totalQuantity: number; totalWeightKg: number; unitPrice?: number; lineAmount?: number };
 type PurchaseRecord = {
   purchaseId: string;
   storeId: string;
@@ -21,9 +21,10 @@ type PurchaseRecord = {
   items: PurchaseLine[];
   totalQuantity: number;
   totalWeightKg: number;
+  totalAmount?: number;
   status: "pending" | "confirmed" | "rejected";
 };
-type DraftRow = { productId: string; cartons: string; extraQuantity: string };
+type DraftRow = { productId: string; cartons: string; extraQuantity: string; unitPrice: string };
 
 const inputClass = "h-11 w-full rounded-xl border border-white/[0.09] bg-[#020B1F] px-3 text-[12px] text-[#F1F5F9] outline-none transition placeholder:text-white/25 focus:border-[#2563EB]/60 focus:ring-4 focus:ring-[#2563EB]/[0.08]";
 const labelClass = "mb-2 block text-[11px] font-semibold text-white/65";
@@ -49,6 +50,9 @@ function quantityValue(value: string) {
 
 const formatQuantity = (value: number) => new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(value);
 const formatWeight = (value: number) => new Intl.NumberFormat("en-IN", { maximumFractionDigits: 3 }).format(value);
+const formatAmount = (value: number) => `₹${new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)}`;
+const purchaseLineAmount = (item: PurchaseLine) => item.lineAmount ?? (item.unitPrice === undefined ? null : Math.round(item.totalQuantity * item.unitPrice * 100) / 100);
+const purchaseAmount = (record: PurchaseRecord) => record.totalAmount ?? (record.items.some((item) => item.unitPrice === undefined) ? null : record.items.reduce((total, item) => total + (purchaseLineAmount(item) ?? 0), 0));
 
 function PurchaseList() {
   const navigate = useNavigate();
@@ -139,6 +143,7 @@ function PurchaseList() {
                 <div className="min-w-0"><p className="text-[9px] font-semibold uppercase tracking-wide text-white/35">Warehouse</p><p className="mt-1 flex items-center gap-1.5 break-words text-white/75"><MapPin size={12} className="shrink-0 text-white/30" />{record.storeName}</p></div>
                 <div><p className="text-[9px] font-semibold uppercase tracking-wide text-white/35">Total qty</p><p className="mt-1 font-mono text-[#2563EB]">{formatQuantity(record.totalQuantity)}</p></div>
                 <div><p className="text-[9px] font-semibold uppercase tracking-wide text-white/35">Weight</p><p className="mt-1 font-mono text-white/70">{formatWeight(record.totalWeightKg)} kg</p></div>
+                <div><p className="text-[9px] font-semibold uppercase tracking-wide text-white/35">Amount</p><p className="mt-1 font-mono text-[#2563EB]">{purchaseAmount(record) === null ? "—" : formatAmount(purchaseAmount(record)!)}</p></div>
               </div>
               <div className="mt-4 border-t border-white/[0.06] pt-3"><p className="text-[9px] font-semibold uppercase tracking-wide text-white/35">Products</p><p className="mt-1.5 break-words text-[11px] leading-5 text-white/65">{record.items.map((item) => `${item.name} (${item.variation})`).join(", ")}</p></div>
               <div className="mt-4 flex flex-wrap gap-2 border-t border-white/[0.06] pt-3">{record.status !== "confirmed" ? <Link to={`/dashboard/purchases/${encodeURIComponent(record.purchaseId)}/edit`} className="inline-flex h-10 items-center gap-2 rounded-lg border border-white/[0.09] px-3 text-[11px] font-medium text-white/65 transition hover:border-[#2563EB]/40 hover:text-[#2563EB]"><Edit3 size={14} />Edit</Link> : <button type="button" disabled title="Confirmed purchases affect warehouse stock and cannot be edited." className="inline-flex h-10 cursor-not-allowed items-center gap-2 rounded-lg border border-white/[0.06] px-3 text-[11px] font-medium text-white/30"><Edit3 size={14} />Edit</button>}{record.status !== "confirmed" ? <button type="button" disabled={deletingId === record.purchaseId} onClick={() => void deletePurchase(record)} className="inline-flex h-10 items-center gap-2 rounded-lg border border-white/[0.09] px-3 text-[11px] font-medium text-white/65 transition hover:border-[#e58b7e]/40 hover:text-[#f0a297] disabled:opacity-40"><Trash2 size={14} />Delete</button> : <button type="button" disabled title="Confirmed purchases affect warehouse stock and cannot be deleted." className="inline-flex h-10 cursor-not-allowed items-center gap-2 rounded-lg border border-white/[0.06] px-3 text-[11px] font-medium text-white/30"><Trash2 size={14} />Delete</button>}</div>
@@ -148,7 +153,7 @@ function PurchaseList() {
           <div className="hidden overflow-hidden rounded-[16px] border border-white/[0.07] bg-[#020B1F] 2xl:block">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[980px] text-left">
-              <thead><tr className="border-b border-white/[0.07] text-[9px] font-semibold uppercase tracking-[0.14em] text-white/35"><th className="px-4 py-3.5">Date &amp; time</th><th className="px-4 py-3.5">Bill no.</th><th className="px-4 py-3.5">Vendor</th><th className="px-4 py-3.5">Warehouse</th><th className="px-4 py-3.5">Products</th><th className="px-4 py-3.5">Total qty</th><th className="px-4 py-3.5">Weight</th><th className="px-4 py-3.5">Status</th><th className="px-4 py-3.5">Actions</th></tr></thead>
+              <thead><tr className="border-b border-white/[0.07] text-[9px] font-semibold uppercase tracking-[0.14em] text-white/35"><th className="px-4 py-3.5">Date &amp; time</th><th className="px-4 py-3.5">Bill no.</th><th className="px-4 py-3.5">Vendor</th><th className="px-4 py-3.5">Warehouse</th><th className="px-4 py-3.5">Products</th><th className="px-4 py-3.5">Total qty</th><th className="px-4 py-3.5">Weight</th><th className="px-4 py-3.5">Amount</th><th className="px-4 py-3.5">Status</th><th className="px-4 py-3.5">Actions</th></tr></thead>
               <tbody>{purchasePagination.pagedItems.map((record) => <tr key={record.purchaseId} className="border-b border-white/[0.045] last:border-0 hover:bg-white/[0.02]">
                 <td className="px-4 py-4"><Link to={`/dashboard/purchases/${encodeURIComponent(record.purchaseId)}`} aria-label={`Open purchase order ${record.billNumber}`} className="group block rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#2563EB]/60"><p className="text-[10px] text-white/75 group-hover:text-[#2563EB]">{new Date(record.purchaseDate).toLocaleString()}</p><p className="mt-1 font-mono text-[9px] text-white/40">{record.purchaseId}</p></Link></td>
                 <td className="px-4 py-4 font-mono text-[10px] text-white/65"><Link to={`/dashboard/purchases/${encodeURIComponent(record.purchaseId)}`} aria-label={`Open purchase order ${record.billNumber}`} className="rounded-sm transition-colors hover:text-[#2563EB] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#2563EB]/60">{record.billNumber}</Link></td>
@@ -157,6 +162,7 @@ function PurchaseList() {
                 <td className="px-4 py-4 text-[10px] text-white/60">{record.items.map((item) => `${item.name} (${item.variation})`).join(", ")}</td>
                 <td className="px-4 py-4 font-mono text-[10px] text-[#2563EB]">{formatQuantity(record.totalQuantity)}</td>
                 <td className="px-4 py-4 font-mono text-[10px] text-white/65">{formatWeight(record.totalWeightKg)} kg</td>
+                <td className="px-4 py-4 font-mono text-[10px] text-[#2563EB]">{purchaseAmount(record) === null ? "—" : formatAmount(purchaseAmount(record)!)}</td>
                 <td className="px-4 py-4"><span className={`inline-flex rounded-full border px-2.5 py-1 text-[10px] capitalize ${statusClasses[record.status]}`}>{record.status}</span></td>
                 <td className="px-4 py-3"><div className="flex items-center gap-1.5">{record.status !== "confirmed" ? <Link to={`/dashboard/purchases/${encodeURIComponent(record.purchaseId)}/edit`} aria-label={`Edit purchase ${record.billNumber}`} className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-[10px] font-medium text-white/55 transition hover:bg-[#2563EB]/[0.1] hover:text-[#2563EB]"><Edit3 size={13} />Edit</Link> : <button type="button" disabled title="Confirmed purchases affect warehouse stock and cannot be edited." aria-label={`Edit purchase ${record.billNumber} (unavailable because it is confirmed)`} className="inline-flex h-9 cursor-not-allowed items-center gap-1.5 rounded-lg px-2 text-[10px] font-medium text-white/25"><Edit3 size={13} />Edit</button>}{record.status !== "confirmed" ? <button type="button" disabled={deletingId === record.purchaseId} onClick={() => void deletePurchase(record)} aria-label={`Delete purchase ${record.billNumber}`} className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-[10px] font-medium text-white/55 transition hover:bg-[#e58b7e]/[0.1] hover:text-[#f0a297] disabled:opacity-40"><Trash2 size={13} />Delete</button> : <button type="button" disabled title="Confirmed purchases affect warehouse stock and cannot be deleted." aria-label={`Delete purchase ${record.billNumber} (unavailable because it is confirmed)`} className="inline-flex h-9 cursor-not-allowed items-center gap-1.5 rounded-lg px-2 text-[10px] font-medium text-white/25"><Trash2 size={13} />Delete</button>}</div></td>
               </tr>)}</tbody>
@@ -225,8 +231,8 @@ function PurchaseDetail() {
           </div>
           <div className="overflow-hidden rounded-[16px] border border-white/[0.07] bg-[#020B1F]">
             <div className="border-b border-white/[0.07] px-4 py-3.5"><h2 className="text-[11px] font-semibold">Products in this order</h2></div>
-            <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-left"><thead><tr className="border-b border-white/[0.07] text-[9px] font-semibold uppercase tracking-[0.14em] text-white/35"><th className="px-4 py-3">Product</th><th className="px-4 py-3">Variation</th><th className="px-4 py-3">Cartons</th><th className="px-4 py-3">Extra qty</th><th className="px-4 py-3">Total qty</th><th className="px-4 py-3">Weight</th></tr></thead><tbody>{purchase.items.map((item) => <tr key={`${item.productId}-${item.variation}`} className="border-b border-white/[0.045] last:border-0"><td className="px-4 py-3.5 text-[10px] text-white/75">{item.name}</td><td className="px-4 py-3.5 text-[10px] text-white/60">{item.variation}</td><td className="px-4 py-3.5 font-mono text-[10px] text-white/65">{formatQuantity(item.cartons)}</td><td className="px-4 py-3.5 font-mono text-[10px] text-white/65">{formatQuantity(item.extraQuantity)}</td><td className="px-4 py-3.5 font-mono text-[10px] text-[#2563EB]">{formatQuantity(item.totalQuantity)}</td><td className="px-4 py-3.5 font-mono text-[10px] text-white/65">{formatWeight(item.totalWeightKg)} kg</td></tr>)}</tbody></table></div>
-            <div className="flex flex-wrap justify-end gap-x-8 gap-y-2 border-t border-white/[0.07] px-4 py-4 text-[11px]"><span className="text-white/45">Total quantity <strong className="ml-2 font-mono text-[#2563EB]">{formatQuantity(purchase.totalQuantity)}</strong></span><span className="text-white/45">Total weight <strong className="ml-2 font-mono text-white/75">{formatWeight(purchase.totalWeightKg)} kg</strong></span></div>
+            <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left"><thead><tr className="border-b border-white/[0.07] text-[9px] font-semibold uppercase tracking-[0.14em] text-white/35"><th className="px-4 py-3">Product</th><th className="px-4 py-3">Variation</th><th className="px-4 py-3">Cartons</th><th className="px-4 py-3">Extra qty</th><th className="px-4 py-3">Total qty</th><th className="px-4 py-3">Unit price</th><th className="px-4 py-3">Amount</th><th className="px-4 py-3">Weight</th></tr></thead><tbody>{purchase.items.map((item) => <tr key={`${item.productId}-${item.variation}`} className="border-b border-white/[0.045] last:border-0"><td className="px-4 py-3.5 text-[10px] text-white/75">{item.name}</td><td className="px-4 py-3.5 text-[10px] text-white/60">{item.variation}</td><td className="px-4 py-3.5 font-mono text-[10px] text-white/65">{formatQuantity(item.cartons)}</td><td className="px-4 py-3.5 font-mono text-[10px] text-white/65">{formatQuantity(item.extraQuantity)}</td><td className="px-4 py-3.5 font-mono text-[10px] text-[#2563EB]">{formatQuantity(item.totalQuantity)}</td><td className="px-4 py-3.5 font-mono text-[10px] text-white/65">{item.unitPrice === undefined ? "—" : formatAmount(item.unitPrice)}</td><td className="px-4 py-3.5 font-mono text-[10px] text-white/65">{purchaseLineAmount(item) === null ? "—" : formatAmount(purchaseLineAmount(item)!)}</td><td className="px-4 py-3.5 font-mono text-[10px] text-white/65">{formatWeight(item.totalWeightKg)} kg</td></tr>)}</tbody></table></div>
+            <div className="flex flex-wrap justify-end gap-x-8 gap-y-2 border-t border-white/[0.07] px-4 py-4 text-[11px]"><span className="text-white/45">Total quantity <strong className="ml-2 font-mono text-[#2563EB]">{formatQuantity(purchase.totalQuantity)}</strong></span><span className="text-white/45">Total weight <strong className="ml-2 font-mono text-white/75">{formatWeight(purchase.totalWeightKg)} kg</strong></span><span className="text-white/45">Total amount <strong className="ml-2 font-mono text-[#2563EB]">{purchaseAmount(purchase) === null ? "—" : formatAmount(purchaseAmount(purchase)!)}</strong></span></div>
           </div>
         </>
       )}
@@ -294,7 +300,8 @@ function PurchaseForm() {
         setStoreId(existingPurchase?.storeId ?? (lockedId || (loadedStores.length === 1 ? loadedStores[0].storeId : "")));
         setVendors([...new Set([...options.filter((option) => option.kind === "vendor").map((option) => option.value), ...(existingPurchase ? [existingPurchase.vendorName] : [])])]);
         setProducts(availableProducts);
-        setRows(existingPurchase ? existingPurchase.items.map((item) => ({ productId: item.productId, cartons: String(item.cartons), extraQuantity: String(item.extraQuantity) })) : availableProducts.map((product) => ({ productId: product.productId, cartons: "0", extraQuantity: "0" })));
+        const availableProductsById = new Map(availableProducts.map((product) => [product.productId, product]));
+        setRows(existingPurchase ? existingPurchase.items.map((item) => ({ productId: item.productId, cartons: String(item.cartons), extraQuantity: String(item.extraQuantity), unitPrice: String(item.unitPrice ?? availableProductsById.get(item.productId)?.price ?? 0) })) : availableProducts.map((product) => ({ productId: product.productId, cartons: "0", extraQuantity: "0", unitPrice: String(product.price) })));
         if (existingPurchase) {
           setVendorName(existingPurchase.vendorName);
           setBillNumber(existingPurchase.billNumber);
@@ -317,15 +324,18 @@ function PurchaseForm() {
     const cartons = quantityValue(row.cartons);
     const extraQuantity = quantityValue(row.extraQuantity);
     const totalQuantity = product ? cartons * product.unitsPerCarton + extraQuantity : 0;
-    return { ...row, product, totalQuantity, totalWeightKg: product ? totalQuantity * product.weightGrams / 1000 : 0 };
+    const unitPrice = quantityValue(row.unitPrice);
+    const lineAmount = Math.round(totalQuantity * unitPrice * 100) / 100;
+    return { ...row, product, totalQuantity, totalWeightKg: product ? totalQuantity * product.weightGrams / 1000 : 0, unitPrice, lineAmount };
   }), [rows, productsById]);
   const totalQuantity = calculatedRows.reduce((total, row) => total + row.totalQuantity, 0);
   const totalWeightKg = calculatedRows.reduce((total, row) => total + row.totalWeightKg, 0);
+  const totalAmount = Math.round(calculatedRows.reduce((total, row) => total + row.lineAmount, 0) * 100) / 100;
   const categories = [...new Set(products.map((product) => product.category).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const visibleRows = calculatedRows.filter(({ product }) => !selectedCategory || product?.category === selectedCategory);
   const formPagination = usePagination(visibleRows);
 
-  function updateRow(productId: string, field: "cartons" | "extraQuantity", value: string) {
+  function updateRow(productId: string, field: "cartons" | "extraQuantity" | "unitPrice", value: string) {
     setRows((current) => current.map((row) => row.productId === productId ? { ...row, [field]: value } : row));
   }
 
@@ -372,7 +382,7 @@ function PurchaseForm() {
           vendorName,
           billNumber,
           purchaseDate: new Date(purchaseDate).toISOString(),
-          items: rows.map((row) => ({ productId: row.productId, cartons: quantityValue(row.cartons), extraQuantity: quantityValue(row.extraQuantity) })),
+          items: rows.map((row) => ({ productId: row.productId, cartons: quantityValue(row.cartons), extraQuantity: quantityValue(row.extraQuantity), unitPrice: quantityValue(row.unitPrice) })),
         }),
       });
       const result = await response.json() as { message?: string; purchaseId?: string };
@@ -434,7 +444,7 @@ function PurchaseForm() {
           </div>
           {!products.length && <p className="mt-5 rounded-xl border border-[#F5C15D]/20 bg-[#F5C15D]/[0.06] px-3.5 py-3 text-[11px] text-[#F5C15D]">No products are enabled for templates yet.</p>}
           <div className="mt-7 border-t border-white/[0.07] pt-6">
-            <div className="mb-4 flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-[13px] font-semibold">Products purchased</h2><p className="mt-1 text-[10px] text-white/35">Totals use each product’s saved Qty per carton and gram weight.</p></div><label className="w-full text-[10px] font-medium text-white/45 sm:w-56">Category<select aria-label="Filter products by category" value={selectedCategory} onChange={(event) => setSelectedCategory(event.target.value)} className={`${inputClass} mt-1.5 appearance-none`}><option value="">All categories</option>{categories.map((category) => <option key={category} value={category}>{category}</option>)}</select></label></div>
+            <div className="mb-4 flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-[13px] font-semibold">Products purchased</h2><p className="mt-1 text-[10px] text-white/35">Enter the vendor’s unit price; approval updates the product’s current price when it changes.</p></div><label className="w-full text-[10px] font-medium text-white/45 sm:w-56">Category<select aria-label="Filter products by category" value={selectedCategory} onChange={(event) => setSelectedCategory(event.target.value)} className={`${inputClass} mt-1.5 appearance-none`}><option value="">All categories</option>{categories.map((category) => <option key={category} value={category}>{category}</option>)}</select></label></div>
             <div className="overflow-hidden rounded-xl border border-white/[0.07]">
               <div className="divide-y divide-white/[0.07] sm:hidden">
                 {formPagination.pagedItems.map((row) => <article key={row.productId} className="p-3.5">
@@ -442,26 +452,31 @@ function PurchaseForm() {
                   <div className="mt-3 grid grid-cols-2 gap-3">
                     <label className="text-[10px] font-medium text-white/50">Cartons<input aria-label={`${row.product?.name ?? "Product"} cartons`} type="number" min="0" step="1" value={row.cartons} onChange={(event) => updateRow(row.productId, "cartons", event.target.value)} className={`${inputClass} mt-1 h-10`} /></label>
                     <label className="text-[10px] font-medium text-white/50">Extra qty<input aria-label={`${row.product?.name ?? "Product"} extra quantity`} type="number" min="0" step="1" value={row.extraQuantity} onChange={(event) => updateRow(row.productId, "extraQuantity", event.target.value)} className={`${inputClass} mt-1 h-10`} /></label>
+                    <label className="col-span-2 text-[10px] font-medium text-white/50">Unit price<input aria-label={`${row.product?.name ?? "Product"} purchase unit price`} type="number" min="0" step="0.01" required value={row.unitPrice} onChange={(event) => updateRow(row.productId, "unitPrice", event.target.value)} className={`${inputClass} mt-1 h-10`} /></label>
+                    <p className="col-span-2 flex justify-between text-[10px] text-white/45"><span>Line amount</span><strong className="font-mono text-[#2563EB]">{formatAmount(row.lineAmount)}</strong></p>
                   </div>
                 </article>)}
                 <TablePagination page={formPagination.page} pageCount={formPagination.pageCount} pageSize={formPagination.pageSize} totalItems={formPagination.totalItems} onPageChange={formPagination.setPage} onPageSizeChange={formPagination.setPageSize} />
               </div>
               <div className="hidden overflow-x-auto sm:block">
-                <table className="w-full min-w-[630px] text-left">
-                  <thead><tr className="border-b border-white/[0.07] bg-white/[0.02] text-[9px] font-semibold uppercase tracking-[0.13em] text-white/35"><th className="px-3 py-3">Product / variation</th><th className="w-[145px] px-3 py-3">Cartons</th><th className="w-[145px] px-3 py-3">Extra qty</th><th className="w-[130px] px-3 py-3">Total qty</th></tr></thead>
+                <table className="w-full min-w-[850px] text-left">
+                  <thead><tr className="border-b border-white/[0.07] bg-white/[0.02] text-[9px] font-semibold uppercase tracking-[0.13em] text-white/35"><th className="px-3 py-3">Product / variation</th><th className="w-[135px] px-3 py-3">Unit price</th><th className="w-[120px] px-3 py-3">Cartons</th><th className="w-[120px] px-3 py-3">Extra qty</th><th className="w-[110px] px-3 py-3">Total qty</th><th className="w-[130px] px-3 py-3">Line amount</th></tr></thead>
                   <tbody>{formPagination.pagedItems.map((row) => <tr key={row.productId} className="border-b border-white/[0.045] last:border-0">
                     <td className="px-3 py-3.5"><p className="text-[11px] font-medium text-white/85">{row.product?.name ?? "Product unavailable"}</p><p className="mt-1 text-[9px] text-white/40">{row.product?.variation ?? ""} · {row.product?.unitsPerCarton ?? 0} {row.product?.unit ?? "units"} / carton</p></td>
+                    <td className="px-3 py-3"><input aria-label={`${row.product?.name ?? "Product"} purchase unit price`} type="number" min="0" step="0.01" required value={row.unitPrice} onChange={(event) => updateRow(row.productId, "unitPrice", event.target.value)} className="h-10 w-full rounded-lg border border-white/[0.09] bg-[#020B1F] px-2.5 text-[11px] text-white outline-none focus:border-[#2563EB]/60" /></td>
                     <td className="px-3 py-3"><input aria-label={`${row.product?.name ?? "Product"} cartons`} type="number" min="0" step="1" value={row.cartons} onChange={(event) => updateRow(row.productId, "cartons", event.target.value)} className="h-10 w-full rounded-lg border border-white/[0.09] bg-[#020B1F] px-2.5 text-[11px] text-white outline-none focus:border-[#2563EB]/60" /></td>
                     <td className="px-3 py-3"><input aria-label={`${row.product?.name ?? "Product"} extra quantity`} type="number" min="0" step="1" value={row.extraQuantity} onChange={(event) => updateRow(row.productId, "extraQuantity", event.target.value)} className="h-10 w-full rounded-lg border border-white/[0.09] bg-[#020B1F] px-2.5 text-[11px] text-white outline-none focus:border-[#2563EB]/60" /></td>
                     <td className="px-3 py-3 font-mono text-[11px] font-semibold text-[#2563EB]">{row.totalQuantity}</td>
+                    <td className="px-3 py-3 font-mono text-[11px] text-white/75">{formatAmount(row.lineAmount)}</td>
                   </tr>)}</tbody>
                 </table>
                 <TablePagination page={formPagination.page} pageCount={formPagination.pageCount} pageSize={formPagination.pageSize} totalItems={formPagination.totalItems} onPageChange={formPagination.setPage} onPageSizeChange={formPagination.setPageSize} />
               </div>
             </div>
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               <div className="rounded-xl border border-white/[0.07] bg-[#020B1F] px-4 py-3"><p className="text-[9px] font-semibold uppercase tracking-[0.13em] text-white/35">Total quantity</p><p className="mt-1.5 font-mono text-[16px] font-semibold text-white/85">{formatQuantity(totalQuantity)} <span className="text-[10px] font-normal text-white/40">units</span></p></div>
-              <div className="rounded-xl border border-[#2563EB]/20 bg-[#2563EB]/[0.05] px-4 py-3"><p className="text-[9px] font-semibold uppercase tracking-[0.13em] text-white/35">Total weight</p><p className="mt-1.5 font-mono text-[16px] font-semibold text-[#2563EB]">{formatWeight(totalWeightKg)} kg</p></div>
+              <div className="rounded-xl border border-white/[0.07] bg-[#020B1F] px-4 py-3"><p className="text-[9px] font-semibold uppercase tracking-[0.13em] text-white/35">Total weight</p><p className="mt-1.5 font-mono text-[16px] font-semibold text-white/85">{formatWeight(totalWeightKg)} kg</p></div>
+              <div className="rounded-xl border border-[#2563EB]/20 bg-[#2563EB]/[0.05] px-4 py-3"><p className="text-[9px] font-semibold uppercase tracking-[0.13em] text-white/35">Total amount</p><p className="mt-1.5 font-mono text-[16px] font-semibold text-[#2563EB]">{formatAmount(totalAmount)}</p></div>
             </div>
           </div>
           <ImageAttachmentPicker files={pendingImages} onChange={setPendingImages} disabled={saving} />

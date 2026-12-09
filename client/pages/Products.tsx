@@ -54,7 +54,7 @@ type ProductChangeLogEntry = {
   action: "product.create" | "product.update" | "product.delete";
   actorUserId: string;
   actorRole: string;
-  details: { before?: Record<string, unknown>; after?: Record<string, unknown>; product?: Record<string, unknown> };
+  details: { before?: Record<string, unknown>; after?: Record<string, unknown>; product?: Record<string, unknown>; source?: string; billNumber?: string };
   createdAt: string;
 };
 
@@ -359,7 +359,7 @@ export default function Products() {
                 const fields = entry.action === "product.update" ? productAuditFields.filter(([field]) => before[field] !== after[field]) : productAuditFields;
                 const actionLabel = entry.action === "product.create" ? "Product created" : entry.action === "product.update" ? "Product updated" : "Product deleted";
                 return <article key={entry.auditLogId} className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-3.5">
-                  <div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="text-[11px] font-semibold">{actionLabel}</h3><p className="mt-1 text-[10px] text-white/45">{entry.actorUserId} · {entry.actorRole}</p></div><time className="text-[10px] text-white/40">{new Date(entry.createdAt).toLocaleString()}</time></div>
+                  <div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="text-[11px] font-semibold">{actionLabel}</h3><p className="mt-1 text-[10px] text-white/45">{entry.actorUserId} · {entry.actorRole}{entry.details.source === "purchase" ? ` · Purchase bill ${entry.details.billNumber}` : ""}</p></div><time className="text-[10px] text-white/40">{new Date(entry.createdAt).toLocaleString()}</time></div>
                   <div className="mt-3 grid gap-x-5 gap-y-2 sm:grid-cols-2">{fields.map(([field, label]) => <div key={field} className="min-w-0 text-[10px]"><span className="text-white/40">{label}: </span>{entry.action === "product.update" ? <span className="break-words text-white/75">{formatAuditValue(before[field])} <span className="text-[#2563EB]">→</span> {formatAuditValue(after[field])}</span> : <span className="break-words text-white/75">{formatAuditValue(snapshot[field])}</span>}</div>)}</div>
                 </article>;
               }) : <p className="rounded-lg border border-dashed border-white/[0.08] p-5 text-center text-[11px] text-white/45">No change history recorded for this product yet.</p>}

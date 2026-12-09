@@ -163,6 +163,7 @@ type InventoryClosingStock = {
 
 type PurchaseStatus = "pending" | "confirmed" | "rejected";
 
+type InventoryPurchaseLine = InventoryTransferLine & { unitPrice: number; lineAmount: number };
 type InventoryPurchase = {
   purchaseId: string;
   storeId: string;
@@ -171,9 +172,10 @@ type InventoryPurchase = {
   billNumber: string;
   purchaseDate: Date;
   recordedBy: string;
-  items: InventoryTransferLine[];
+  items: InventoryPurchaseLine[];
   totalQuantity: number;
   totalWeightKg: number;
+  totalAmount: number;
   status: PurchaseStatus;
   reviewedBy?: string;
   reviewedAt?: Date;
@@ -190,12 +192,13 @@ type PurchaseImage = {
 };
 type PurchaseImageSummary = Omit<PurchaseImage, "data">;
 
+type PurchaseSubmissionLine = TransferSubmissionLine & { unitPrice: number };
 type PurchaseSubmission = {
   storeId: string;
   vendorName: string;
   billNumber: string;
   purchaseDate: string;
-  items: TransferSubmissionLine[];
+  items: PurchaseSubmissionLine[];
 };
 
 type StockQuantityLine = Pick<InventoryTransferLine, "productId" | "totalQuantity">;
@@ -402,7 +405,8 @@ function validPurchaseSubmission(value: unknown): value is PurchaseSubmission {
       if (!item || typeof item !== "object") return false;
       const line = item as Record<string, unknown>;
       return typeof line.productId === "string" && Number.isInteger(line.cartons) && (line.cartons as number) >= 0 &&
-        Number.isInteger(line.extraQuantity) && (line.extraQuantity as number) >= 0;
+        Number.isInteger(line.extraQuantity) && (line.extraQuantity as number) >= 0 &&
+        typeof line.unitPrice === "number" && Number.isFinite(line.unitPrice) && line.unitPrice >= 0;
     });
 }
 
@@ -422,6 +426,14 @@ function buildInventoryLines(submittedItems: TransferSubmissionLine[], productBy
       totalWeightKg: totalQuantity * product.weightGrams / 1000,
     };
   }).filter((item) => item.totalQuantity > 0);
+}
+
+function buildPurchaseLines(submittedItems: PurchaseSubmissionLine[], productById: Map<string, InventoryProduct>) {
+  const priceByProductId = new Map(submittedItems.map((item) => [item.productId, item.unitPrice]));
+  return buildInventoryLines(submittedItems, productById).map((item) => {
+    const unitPrice = priceByProductId.get(item.productId)!;
+    return { ...item, unitPrice, lineAmount: Math.round(item.totalQuantity * unitPrice * 100) / 100 };
+  });
 }
 
 function testingExceedsCount(submittedItems: ClosingStockSubmissionLine[], productById: Map<string, InventoryProduct>) {
@@ -2641,7 +2653,7 @@ export const createPurchase: RequestHandler = async (request, response) => {
       response.status(400).json({ message: "One or more selected products are unavailable or not enabled for templates." });
       return;
     }
-    const items = buildInventoryLines(body.items, productById);
+    const items = buildPurchaseLines(body.items, productById);
     if (!items.length) {
       response.status(400).json({ message: "Enter cartons or extra quantity for at least one product." });
       return;
@@ -2657,6 +2669,7 @@ export const createPurchase: RequestHandler = async (request, response) => {
       items,
       totalQuantity: items.reduce((total, item) => total + item.totalQuantity, 0),
       totalWeightKg: items.reduce((total, item) => total + item.totalWeightKg, 0),
+      totalAmount: Math.round(items.reduce((total, item) => total + item.lineAmount, 0) * 100) / 100,
       status: "pending",
       createdAt: new Date(),
     };
@@ -2717,7 +2730,7 @@ export const updatePurchase: RequestHandler = async (request, response) => {
       response.status(400).json({ message: "One or more selected products are unavailable or not enabled for templates." });
       return;
     }
-    const items = buildInventoryLines(body.items, productById);
+    const items = buildPurchaseLines(body.items, productById);
     if (!items.length) {
       response.status(400).json({ message: "Enter cartons or extra quantity for at least one product." });
       return;
@@ -2734,6 +2747,7 @@ export const updatePurchase: RequestHandler = async (request, response) => {
           items,
           totalQuantity: items.reduce((total, item) => total + item.totalQuantity, 0),
           totalWeightKg: items.reduce((total, item) => total + item.totalWeightKg, 0),
+          totalAmount: Math.round(items.reduce((total, item) => total + item.lineAmount, 0) * 100) / 100,
           status: "pending",
         },
         $unset: { reviewedBy: "", reviewedAt: "" },
@@ -2950,6 +2964,18 @@ export const decidePurchase: RequestHandler = async (request, response) => {
         const currentStock = await getStoreStock(context.database, pendingPurchase.storeId, session);
         if ((currentStock.latestClosingDate && pendingPurchase.purchaseDate <= currentStock.latestClosingDate) || (currentStock.latestMovementDate && pendingPurchase.purchaseDate < currentStock.latestMovementDate)) {
           throw new StockValidationError("Purchase date must be after the latest confirmed closing stock and not before a saved stock movement.");
+        }
+        const productCollection = context.database.collection<InventoryProduct>("products");
+        const currentProducts = await productCollection.find({ productId: { $in: pendingPurchase.items.map((item) => item.productId) } }, { session }).toArray();
+        const currentProductsById = new Map(currentProducts.map((product) => [product.productId, product]));
+        for (const item of pendingPurchase.items) {
+          const currentProduct = currentProductsById.get(item.productId);
+          if (!currentProduct || item.unitPrice === undefined || currentProduct.price === item.unitPrice) continue;
+          const before = productAuditSnapshot(currentProduct);
+          const after = productAuditSnapshot({ ...currentProduct, price: item.unitPrice });
+          const priceUpdate = await productCollection.updateOne({ productId: item.productId, price: currentProduct.price }, { $set: { price: item.unitPrice } }, { session });
+          if (!priceUpdate.matchedCount) throw new StockValidationError("A product price changed while this purchase was being confirmed. Please try again.");
+          await recordAuditLog(context.database, session, context.user, { action: "product.update", entityId: item.productId, details: { before, after, source: "purchase", purchaseId: pendingPurchase.purchaseId, billNumber: pendingPurchase.billNumber } });
         }
         const result = await purchases.updateOne(
           { purchaseId: requestedPurchaseId, status: "pending" },

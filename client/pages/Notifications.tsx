@@ -22,9 +22,10 @@ type PendingPurchase = {
   billNumber: string;
   purchaseDate: string;
   recordedBy: string;
-  items: ClosingStockLine[];
+  items: (ClosingStockLine & { unitPrice?: number; lineAmount?: number })[];
   totalQuantity: number;
   totalWeightKg: number;
+  totalAmount?: number;
   status: "pending" | "confirmed" | "rejected";
 };
 type PurchaseImage = { imageId: string; purchaseId: string; fileName: string; mimeType: string; size: number; createdAt: string };
@@ -168,8 +169,8 @@ export default function Notifications() {
                 </div>
               </div>
               <div className={`mt-4 flex flex-wrap items-end justify-between gap-4 border-t pt-4 ${isLight ? "border-[#6A7D97]/30" : "border-white/[0.07]"}`}>
-                <p className={`max-w-[700px] break-words text-[10px] leading-5 ${muted}`}>{purchase.items.map((item) => `${item.name} (${item.variation}): ${item.totalQuantity}`).join(" · ")}</p>
-                <p className="shrink-0 font-mono text-[10px] text-[#2563EB]">{purchase.totalQuantity} units · {purchase.totalWeightKg.toFixed(3)} kg</p>
+                <p className={`max-w-[700px] break-words text-[10px] leading-5 ${muted}`}>{purchase.items.map((item) => `${item.name} (${item.variation}): ${item.totalQuantity} × ${item.unitPrice === undefined ? "—" : `₹${item.unitPrice.toFixed(2)}`}`).join(" · ")}</p>
+                <p className="shrink-0 font-mono text-[10px] text-[#2563EB]">{purchase.totalQuantity} units · {purchase.totalWeightKg.toFixed(3)} kg{purchase.totalAmount === undefined ? "" : ` · ₹${purchase.totalAmount.toFixed(2)}`}</p>
               </div>
               <PurchaseImages purchaseId={purchase.purchaseId} />
             </article>)}
