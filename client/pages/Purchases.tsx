@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { ArrowLeft, CalendarClock, CirclePlus, Edit3, LoaderCircle, MapPin, Plus, ShoppingCart, Trash2 } from "lucide-react";
+import { ArrowLeft, CalendarClock, CirclePlus, Edit3, LoaderCircle, MapPin, Plus, Search, ShoppingCart, Trash2 } from "lucide-react";
 import InventoryLayout from "@/components/InventoryLayout";
 import { confirmWithPassword } from "@/components/DeletePasswordGate";
 import { TablePagination, usePagination } from "@/components/TablePagination";
@@ -24,7 +24,11 @@ type PurchaseRecord = {
   totalAmount?: number;
   status: "pending" | "confirmed" | "rejected";
 };
-type DraftRow = { productId: string; cartons: string; extraQuantity: string; unitPrice: string };
+type DraftRow = { rowId: string; searchTerm: string; category: string; productName: string; productId: string; quantity: string; unitPrice: string };
+
+function newDraftRow(): DraftRow {
+  return { rowId: crypto.randomUUID(), searchTerm: "", category: "", productName: "", productId: "", quantity: "", unitPrice: "" };
+}
 
 const inputClass = "h-11 w-full rounded-xl border border-white/[0.09] bg-[#020B1F] px-3 text-[12px] text-[#F1F5F9] outline-none transition placeholder:text-white/25 focus:border-[#2563EB]/60 focus:ring-4 focus:ring-[#2563EB]/[0.08]";
 const labelClass = "mb-2 block text-[11px] font-semibold text-white/65";
@@ -248,7 +252,6 @@ function PurchaseForm() {
   const purchaseId = isEditPage ? decodeURIComponent(purchasePathParts[purchasePathParts.length - 2] ?? "") : "";
   const [stores, setStores] = useState<Store[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
-  const [selectedCategory, setSelectedCategory] = useState("");
   const [vendors, setVendors] = useState<string[]>([]);
   const [lockedStoreId, setLockedStoreId] = useState("");
   const [storeId, setStoreId] = useState("");
@@ -258,7 +261,8 @@ function PurchaseForm() {
   const [billNumber, setBillNumber] = useState("");
   const [purchaseDate, setPurchaseDate] = useState(currentLocalDateTime);
   const purchaseDateInputRef = useRef<HTMLInputElement>(null);
-  const [rows, setRows] = useState<DraftRow[]>([]);
+  const [rows, setRows] = useState<DraftRow[]>([newDraftRow()]);
+  const [activeSearchRowId, setActiveSearchRowId] = useState("");
   const [pendingImages, setPendingImages] = useState<File[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -297,7 +301,7 @@ function PurchaseForm() {
         setVendors([...new Set([...options.filter((option) => option.kind === "vendor").map((option) => option.value), ...(existingPurchase ? [existingPurchase.vendorName] : [])])]);
         setProducts(availableProducts);
         const availableProductsById = new Map(availableProducts.map((product) => [product.productId, product]));
-        setRows(existingPurchase ? existingPurchase.items.map((item) => ({ productId: item.productId, cartons: String(item.cartons), extraQuantity: String(item.extraQuantity), unitPrice: String(item.unitPrice ?? availableProductsById.get(item.productId)?.price ?? 0) })) : availableProducts.map((product) => ({ productId: product.productId, cartons: "0", extraQuantity: "0", unitPrice: String(product.price) })));
+        setRows(existingPurchase ? existingPurchase.items.map((item) => ({ rowId: crypto.randomUUID(), searchTerm: item.name, category: availableProductsById.get(item.productId)?.category ?? "", productName: item.name, productId: item.productId, quantity: String(item.totalQuantity), unitPrice: String(item.unitPrice ?? availableProductsById.get(item.productId)?.price ?? 0) })) : [newDraftRow()]);
         if (existingPurchase) {
           setVendorName(existingPurchase.vendorName);
           setBillNumber(existingPurchase.billNumber);
@@ -317,9 +321,7 @@ function PurchaseForm() {
   const productsById = useMemo(() => new Map(products.map((product) => [product.productId, product])), [products]);
   const calculatedRows = useMemo(() => rows.map((row) => {
     const product = productsById.get(row.productId);
-    const cartons = quantityValue(row.cartons);
-    const extraQuantity = quantityValue(row.extraQuantity);
-    const totalQuantity = product ? cartons * product.unitsPerCarton + extraQuantity : 0;
+    const totalQuantity = product ? quantityValue(row.quantity) : 0;
     const unitPrice = quantityValue(row.unitPrice);
     const lineAmount = Math.round(totalQuantity * unitPrice * 100) / 100;
     return { ...row, product, totalQuantity, totalWeightKg: product ? totalQuantity * product.weightGrams / 1000 : 0, unitPrice, lineAmount };
@@ -328,11 +330,35 @@ function PurchaseForm() {
   const totalWeightKg = calculatedRows.reduce((total, row) => total + row.totalWeightKg, 0);
   const totalAmount = Math.round(calculatedRows.reduce((total, row) => total + row.lineAmount, 0) * 100) / 100;
   const categories = [...new Set(products.map((product) => product.category).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  const visibleRows = calculatedRows.filter(({ product }) => !selectedCategory || product?.category === selectedCategory);
-  const formPagination = usePagination(visibleRows);
+  const selectedProductIds = new Set(rows.map((row) => row.productId).filter(Boolean));
 
-  function updateRow(productId: string, field: "cartons" | "extraQuantity" | "unitPrice", value: string) {
-    setRows((current) => current.map((row) => row.productId === productId ? { ...row, [field]: value } : row));
+  function matchingProductGroups(row: Pick<DraftRow, "searchTerm" | "category" | "productId">) {
+    const query = row.searchTerm.trim().toLocaleLowerCase();
+    const matches = products.filter((product) =>
+      (!row.category || product.category === row.category) &&
+      (!query || `${product.name} ${product.category} ${product.variation}`.toLocaleLowerCase().includes(query)) &&
+      (!selectedProductIds.has(product.productId) || product.productId === row.productId)
+    );
+    return [...new Map(matches.map((product) => [`${product.name}\u0000${product.category}`, product])).values()];
+  }
+
+  function variationsForRow(row: Pick<DraftRow, "productName" | "category" | "productId">) {
+    return products.filter((product) => product.name === row.productName && (!row.category || product.category === row.category) && (!selectedProductIds.has(product.productId) || product.productId === row.productId));
+  }
+
+  function updateRow(rowId: string, changes: Partial<DraftRow>) {
+    setRows((current) => current.map((row) => row.rowId === rowId ? { ...row, ...changes } : row));
+  }
+
+  function chooseProductGroup(rowId: string, product: Product) {
+    updateRow(rowId, { searchTerm: product.name, productName: product.name, category: product.category, productId: "", unitPrice: "", quantity: "" });
+    setActiveSearchRowId("");
+  }
+
+  function chooseVariation(rowId: string, productId: string) {
+    const product = productsById.get(productId);
+    if (!product) return;
+    updateRow(rowId, { productId, unitPrice: String(product.price) });
   }
 
   async function addVendor() {
@@ -367,6 +393,10 @@ function PurchaseForm() {
   async function savePurchase(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
+    if (rows.some((row) => !row.productId || quantityValue(row.quantity) < 1 || !Number.isFinite(Number(row.unitPrice)))) {
+      setError("Choose a variation and enter a quantity for every product row.");
+      return;
+    }
     setSaving(true);
     try {
       const response = await fetch(isEditPage ? `/api/inventory/purchases/${encodeURIComponent(purchaseId)}` : "/api/inventory/purchases", {
@@ -378,7 +408,11 @@ function PurchaseForm() {
           vendorName,
           billNumber,
           purchaseDate: new Date(purchaseDate).toISOString(),
-          items: rows.map((row) => ({ productId: row.productId, cartons: quantityValue(row.cartons), extraQuantity: quantityValue(row.extraQuantity), unitPrice: quantityValue(row.unitPrice) })),
+          items: rows.map((row) => {
+            const quantity = quantityValue(row.quantity);
+            const unitsPerCarton = productsById.get(row.productId)!.unitsPerCarton;
+            return { productId: row.productId, cartons: Math.floor(quantity / unitsPerCarton), extraQuantity: quantity % unitsPerCarton, unitPrice: quantityValue(row.unitPrice) };
+          }),
         }),
       });
       const result = await response.json() as { message?: string; purchaseId?: string };
@@ -440,35 +474,25 @@ function PurchaseForm() {
           </div>
           {!products.length && <p className="mt-5 rounded-xl border border-[#F5C15D]/20 bg-[#F5C15D]/[0.06] px-3.5 py-3 text-[11px] text-[#F5C15D]">No products are enabled for templates yet.</p>}
           <div className="mt-7 border-t border-white/[0.07] pt-6">
-            <div className="mb-4 flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-[13px] font-semibold">Products purchased</h2><p className="mt-1 text-[10px] text-white/35">Enter the vendor’s unit price; approval updates the product’s current price when it changes.</p></div><label className="w-full text-[10px] font-medium text-white/45 sm:w-56">Category<select aria-label="Filter products by category" value={selectedCategory} onChange={(event) => setSelectedCategory(event.target.value)} className={`${inputClass} mt-1.5 appearance-none`}><option value="">All categories</option>{categories.map((category) => <option key={category} value={category}>{category}</option>)}</select></label></div>
-            <div className="overflow-hidden rounded-xl border border-white/[0.07]">
-              <div className="divide-y divide-white/[0.07] sm:hidden">
-                {formPagination.pagedItems.map((row) => <article key={row.productId} className="p-3.5">
-                  <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="text-[12px] font-medium text-white/85">{row.product?.name ?? "Product unavailable"}</p><p className="mt-1 text-[10px] leading-4 text-white/45">{row.product?.variation ?? ""} · {row.product?.unitsPerCarton ?? 0} {row.product?.unit ?? "units"} / carton</p></div><p className="shrink-0 text-right"><span className="block text-[9px] uppercase tracking-wide text-white/35">Total qty</span><span className="mt-1 block font-mono text-[12px] font-semibold text-[#2563EB]">{row.totalQuantity}</span></p></div>
-                  <div className="mt-3 grid grid-cols-2 gap-3">
-                    <label className="text-[10px] font-medium text-white/50">Cartons<input aria-label={`${row.product?.name ?? "Product"} cartons`} type="number" min="0" step="1" value={row.cartons} onChange={(event) => updateRow(row.productId, "cartons", event.target.value)} className={`${inputClass} mt-1 h-10`} /></label>
-                    <label className="text-[10px] font-medium text-white/50">Extra qty<input aria-label={`${row.product?.name ?? "Product"} extra quantity`} type="number" min="0" step="1" value={row.extraQuantity} onChange={(event) => updateRow(row.productId, "extraQuantity", event.target.value)} className={`${inputClass} mt-1 h-10`} /></label>
-                    <label className="col-span-2 text-[10px] font-medium text-white/50">Unit price<input aria-label={`${row.product?.name ?? "Product"} purchase unit price`} type="number" min="0" step="0.01" required value={row.unitPrice} onChange={(event) => updateRow(row.productId, "unitPrice", event.target.value)} className={`${inputClass} mt-1 h-10`} /></label>
-                    <p className="col-span-2 flex justify-between text-[10px] text-white/45"><span>Line amount</span><strong className="font-mono text-[#2563EB]">{formatAmount(row.lineAmount)}</strong></p>
+            <div className="mb-4"><h2 className="text-[13px] font-semibold">Products purchased</h2><p className="mt-1 text-[10px] text-white/35">Search products, select a category and variation, then enter the purchase price and quantity.</p></div>
+            <div className="space-y-3">
+              {calculatedRows.map((row, index) => <article key={row.rowId} className="rounded-xl border border-white/[0.07] bg-[#020B1F] p-3.5 sm:p-4">
+                <div className="mb-4 flex items-center justify-between"><p className="text-[11px] font-semibold text-white/65">Product {index + 1}</p>{rows.length > 1 && <button type="button" onClick={() => setRows((current) => current.filter((item) => item.rowId !== row.rowId))} aria-label={`Remove product ${index + 1}`} className="grid h-9 w-9 place-items-center rounded-lg text-white/40 transition hover:bg-[#e58b7e]/[0.1] hover:text-[#f0a297]"><Trash2 size={14} /></button>}</div>
+                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
+                  <div className="relative xl:col-span-2">
+                    <label htmlFor={`purchase-product-search-${row.rowId}`} className={labelClass}>Search product</label>
+                    <div className="relative"><Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-white/30" /><input id={`purchase-product-search-${row.rowId}`} role="combobox" aria-expanded={activeSearchRowId === row.rowId} aria-controls={`purchase-product-options-${row.rowId}`} autoComplete="off" value={row.searchTerm} onFocus={() => setActiveSearchRowId(row.rowId)} onBlur={() => setActiveSearchRowId("")} onChange={(event) => { updateRow(row.rowId, { searchTerm: event.target.value, productName: "", productId: "", unitPrice: "", quantity: "" }); setActiveSearchRowId(row.rowId); }} placeholder="Type product name" className={`${inputClass} pl-9`} /></div>
+                    {activeSearchRowId === row.rowId && <div id={`purchase-product-options-${row.rowId}`} role="listbox" className="absolute inset-x-0 top-full z-20 mt-1 max-h-56 overflow-y-auto rounded-xl border border-white/[0.1] bg-[#071329] p-1 shadow-xl">{matchingProductGroups(row).slice(0, 12).map((product) => <button key={`${product.name}-${product.category}`} type="button" role="option" aria-selected={row.productName === product.name && row.category === product.category} onMouseDown={(event) => event.preventDefault()} onClick={() => chooseProductGroup(row.rowId, product)} className="block w-full rounded-lg px-3 py-2 text-left text-[11px] text-white/75 transition hover:bg-white/[0.06]"><span className="block font-medium">{product.name}</span><span className="mt-0.5 block text-[9px] text-white/40">{product.category}</span></button>)}{matchingProductGroups(row).length === 0 && <p className="px-3 py-3 text-[10px] text-white/40">No matching products</p>}</div>}
                   </div>
-                </article>)}
-                <TablePagination page={formPagination.page} pageCount={formPagination.pageCount} pageSize={formPagination.pageSize} totalItems={formPagination.totalItems} onPageChange={formPagination.setPage} onPageSizeChange={formPagination.setPageSize} />
-              </div>
-              <div className="hidden overflow-x-auto sm:block">
-                <table className="w-full min-w-[850px] text-left">
-                  <thead><tr className="border-b border-white/[0.07] bg-white/[0.02] text-[9px] font-semibold uppercase tracking-[0.13em] text-white/35"><th className="px-3 py-3">Product / variation</th><th className="w-[135px] px-3 py-3">Unit price</th><th className="w-[120px] px-3 py-3">Cartons</th><th className="w-[120px] px-3 py-3">Extra qty</th><th className="w-[110px] px-3 py-3">Total qty</th><th className="w-[130px] px-3 py-3">Line amount</th></tr></thead>
-                  <tbody>{formPagination.pagedItems.map((row) => <tr key={row.productId} className="border-b border-white/[0.045] last:border-0">
-                    <td className="px-3 py-3.5"><p className="text-[11px] font-medium text-white/85">{row.product?.name ?? "Product unavailable"}</p><p className="mt-1 text-[9px] text-white/40">{row.product?.variation ?? ""} · {row.product?.unitsPerCarton ?? 0} {row.product?.unit ?? "units"} / carton</p></td>
-                    <td className="px-3 py-3"><input aria-label={`${row.product?.name ?? "Product"} purchase unit price`} type="number" min="0" step="0.01" required value={row.unitPrice} onChange={(event) => updateRow(row.productId, "unitPrice", event.target.value)} className="h-10 w-full rounded-lg border border-white/[0.09] bg-[#020B1F] px-2.5 text-[11px] text-white outline-none focus:border-[#2563EB]/60" /></td>
-                    <td className="px-3 py-3"><input aria-label={`${row.product?.name ?? "Product"} cartons`} type="number" min="0" step="1" value={row.cartons} onChange={(event) => updateRow(row.productId, "cartons", event.target.value)} className="h-10 w-full rounded-lg border border-white/[0.09] bg-[#020B1F] px-2.5 text-[11px] text-white outline-none focus:border-[#2563EB]/60" /></td>
-                    <td className="px-3 py-3"><input aria-label={`${row.product?.name ?? "Product"} extra quantity`} type="number" min="0" step="1" value={row.extraQuantity} onChange={(event) => updateRow(row.productId, "extraQuantity", event.target.value)} className="h-10 w-full rounded-lg border border-white/[0.09] bg-[#020B1F] px-2.5 text-[11px] text-white outline-none focus:border-[#2563EB]/60" /></td>
-                    <td className="px-3 py-3 font-mono text-[11px] font-semibold text-[#2563EB]">{row.totalQuantity}</td>
-                    <td className="px-3 py-3 font-mono text-[11px] text-white/75">{formatAmount(row.lineAmount)}</td>
-                  </tr>)}</tbody>
-                </table>
-                <TablePagination page={formPagination.page} pageCount={formPagination.pageCount} pageSize={formPagination.pageSize} totalItems={formPagination.totalItems} onPageChange={formPagination.setPage} onPageSizeChange={formPagination.setPageSize} />
-              </div>
+                  <label className="text-[10px] font-medium text-white/50">Category<select aria-label={`Product ${index + 1} category`} value={row.category} onChange={(event) => updateRow(row.rowId, { category: event.target.value, searchTerm: "", productName: "", productId: "", unitPrice: "", quantity: "" })} className={`${inputClass} mt-1.5 appearance-none`}><option value="">All categories</option>{categories.map((category) => <option key={category} value={category}>{category}</option>)}</select></label>
+                  <label className="text-[10px] font-medium text-white/50">Variation<select aria-label={`Product ${index + 1} variation`} required value={row.productId} disabled={!row.productName} onChange={(event) => chooseVariation(row.rowId, event.target.value)} className={`${inputClass} mt-1.5 appearance-none disabled:opacity-50`}><option value="">{row.productName ? "Select variation" : "Select product first"}</option>{variationsForRow(row).map((product) => <option key={product.productId} value={product.productId}>{product.variation}</option>)}</select></label>
+                  <label className="text-[10px] font-medium text-white/50">Price<input aria-label={`Product ${index + 1} purchase price`} required min="0" step="0.01" type="number" disabled={!row.productId} value={row.unitPrice} onChange={(event) => updateRow(row.rowId, { unitPrice: event.target.value })} className={`${inputClass} mt-1.5 disabled:opacity-50`} /></label>
+                  <label className="text-[10px] font-medium text-white/50">Quantity<input aria-label={`Product ${index + 1} quantity`} required min="1" step="1" type="number" disabled={!row.productId} value={row.quantity} onChange={(event) => updateRow(row.rowId, { quantity: event.target.value })} placeholder="0" className={`${inputClass} mt-1.5 disabled:opacity-50`} /></label>
+                </div>
+                <div className="mt-3 flex justify-between border-t border-white/[0.06] pt-3 text-[10px] text-white/45"><span>Line amount</span><strong className="font-mono text-[#2563EB]">{formatAmount(row.lineAmount)}</strong></div>
+              </article>)}
             </div>
+            <button type="button" onClick={() => setRows((current) => [...current, newDraftRow()])} className="mt-3 inline-flex h-10 items-center gap-2 rounded-xl border border-white/[0.09] px-3.5 text-[11px] font-medium text-white/65 transition hover:border-[#2563EB]/40 hover:text-[#2563EB]"><Plus size={14} /> Add Product</button>
             <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               <div className="rounded-xl border border-white/[0.07] bg-[#020B1F] px-4 py-3"><p className="text-[9px] font-semibold uppercase tracking-[0.13em] text-white/35">Total quantity</p><p className="mt-1.5 font-mono text-[16px] font-semibold text-white/85">{formatQuantity(totalQuantity)} <span className="text-[10px] font-normal text-white/40">units</span></p></div>
               <div className="rounded-xl border border-white/[0.07] bg-[#020B1F] px-4 py-3"><p className="text-[9px] font-semibold uppercase tracking-[0.13em] text-white/35">Total weight</p><p className="mt-1.5 font-mono text-[16px] font-semibold text-white/85">{formatWeight(totalWeightKg)} kg</p></div>
