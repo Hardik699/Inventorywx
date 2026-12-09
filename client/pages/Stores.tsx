@@ -79,7 +79,7 @@ export default function Stores() {
         method: isAddPage ? "POST" : "PUT",
         headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
-        body: JSON.stringify(isAddPage ? { storeId, storeNumber: Number(storeNumber), name, address } : { storeNumber: storeNumber === "" ? null : Number(storeNumber), name, address }),
+        body: JSON.stringify(isAddPage ? { storeId, storeNumber: storeNumber === "" ? null : Number(storeNumber), name, address } : { storeNumber: storeNumber === "" ? null : Number(storeNumber), name, address }),
       });
       const result = await response.json() as { message?: string };
       if (response.status === 401) {
@@ -132,7 +132,7 @@ export default function Stores() {
             </div>
             <form onSubmit={saveStore} className="rounded-[20px] border border-white/[0.08] bg-[#020B1F] p-4 sm:p-7">
               <div className="mb-6 flex items-center justify-between border-b border-white/[0.07] pb-4">
-                <div><h2 className="text-[13px] font-semibold">Store/Warehouse details</h2><p className="mt-1 text-[10px] text-white/35">All fields are required.</p></div>
+                <div><h2 className="text-[13px] font-semibold">Store/Warehouse details</h2><p className="mt-1 text-[10px] text-white/35">Fields marked required must be completed.</p></div>
                 <Building2 size={18} className="text-[#2563EB]" />
               </div>
               <div className="grid gap-5 sm:grid-cols-2">
@@ -140,10 +140,10 @@ export default function Stores() {
                   <label htmlFor="storeName" className={labelClass}>Store/Warehouse name <span className="text-[#F5C15D]">*</span></label>
                   <input id="storeName" required maxLength={100} value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Papine Labs" className={inputClass} />
                 </div>
-                <div>
-                  <label htmlFor="storeNumber" className={labelClass}>Store / Warehouse pain leb id {isAddPage && <span className="text-[#F5C15D]">*</span>}</label>
-                  <input id="storeNumber" required={isAddPage} min="1" step="1" type="number" value={storeNumber} onChange={(event) => setStoreNumber(event.target.value)} placeholder="Enter a numeric Store / Warehouse pain leb id" className={inputClass} />
-                </div>
+                {!isAddPage && <div>
+                  <label htmlFor="storeNumber" className={labelClass}>Store / Warehouse number</label>
+                  <input id="storeNumber" min="1" step="1" type="number" value={storeNumber} onChange={(event) => setStoreNumber(event.target.value)} placeholder="Enter a numeric Store / Warehouse number" className={inputClass} />
+                </div>}
                 <div>
                   <label htmlFor="storeId" className={labelClass}>Store ID <span className="text-[#F5C15D]">*</span></label>
                   <input id="storeId" required maxLength={40} value={storeId} onChange={(event) => setStoreId(event.target.value)} readOnly={isEditPage} placeholder="Generating ID…" className={`${inputClass} font-mono read-only:cursor-not-allowed read-only:opacity-65`} />
@@ -164,7 +164,7 @@ export default function Stores() {
         ) : (
           <div>
             <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
-              <div><p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#2563EB]">Workspace locations</p><h1 className="mt-2 font-sans text-[30px] font-semibold tracking-[-0.05em] sm:text-[36px]">Stores / Warehouses</h1><p className="mt-2 text-[12px] text-white/40">Manage the locations where your inventory is held.</p></div>
+              <div><p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#2563EB]">Workspace locations</p><h1 className="mt-2 font-sans text-[30px] font-semibold tracking-[-0.05em] sm:text-[36px]">Warehouses</h1><p className="mt-2 text-[12px] text-white/40">Manage the locations where your inventory is held.</p></div>
               <Link to="/dashboard/stores/new" className="flex h-11 items-center gap-2 rounded-xl bg-[#2563EB] px-4 text-[11px] font-semibold text-white transition hover:bg-[#2563EB]/90"><CirclePlus size={16} /> Add Store/Warehouse</Link>
             </div>
             {error && <p role="alert" className="mb-4 rounded-xl border border-[#e58b7e]/20 bg-[#e58b7e]/[0.06] px-3.5 py-3 text-[11px] text-[#f0a297]">{error}</p>}

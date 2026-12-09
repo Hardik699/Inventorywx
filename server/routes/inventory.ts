@@ -163,6 +163,7 @@ type InventoryClosingStock = {
 
 type PurchaseStatus = "pending" | "confirmed" | "rejected";
 
+type InventoryPurchaseLine = InventoryTransferLine & { unitPrice: number; lineAmount: number };
 type InventoryPurchase = {
   purchaseId: string;
   storeId: string;
@@ -171,21 +172,33 @@ type InventoryPurchase = {
   billNumber: string;
   purchaseDate: Date;
   recordedBy: string;
-  items: InventoryTransferLine[];
+  items: InventoryPurchaseLine[];
   totalQuantity: number;
   totalWeightKg: number;
+  totalAmount: number;
   status: PurchaseStatus;
   reviewedBy?: string;
   reviewedAt?: Date;
   createdAt: Date;
 };
+type PurchaseImage = {
+  imageId: string;
+  purchaseId: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  data: Binary;
+  createdAt: Date;
+};
+type PurchaseImageSummary = Omit<PurchaseImage, "data">;
 
+type PurchaseSubmissionLine = TransferSubmissionLine & { unitPrice: number; newVariation?: { variation: string; weightGrams: number } };
 type PurchaseSubmission = {
   storeId: string;
   vendorName: string;
   billNumber: string;
   purchaseDate: string;
-  items: TransferSubmissionLine[];
+  items: PurchaseSubmissionLine[];
 };
 
 type StockQuantityLine = Pick<InventoryTransferLine, "productId" | "totalQuantity">;
@@ -287,7 +300,7 @@ export function transferIncludedInClosing(transferDate: Date, latestClosingDate?
   return latestClosingDate !== undefined && transferDate <= latestClosingDate;
 }
 
-async function getStoreStock(database: Db, storeId: string, session?: ClientSession, beforeDate?: Date, excludedTransferId?: string) {
+async function getStoreStock(database: Db, storeId: string, session?: ClientSession, beforeDate?: Date, excludedTransferId?: string, excludedPurchaseId?: string) {
   const options = session ? { session } : {};
   const latestClosing = await database.collection<InventoryClosingStock>("closingStocks")
     .find({
@@ -315,6 +328,7 @@ async function getStoreStock(database: Db, storeId: string, session?: ClientSess
       storeId,
       status: "confirmed",
       ...(hasMovementDateRange ? { purchaseDate: movementDateRange } : {}),
+      ...(excludedPurchaseId ? { purchaseId: { $ne: excludedPurchaseId } } : {}),
     }, options).toArray(),
   ]);
   const movementDates = [
@@ -350,6 +364,7 @@ class SalesImportNotFoundError extends Error {}
 class SalesImportAccessError extends Error {}
 class AccessDeniedError extends Error {}
 class ClosingStockNotFoundError extends Error {}
+class PurchaseNotFoundError extends Error {}
 class AdministratorRequiredError extends Error {}
 
 function validTransferSubmission(value: unknown): value is TransferSubmission {
@@ -381,6 +396,18 @@ function validClosingStockSubmission(value: unknown): value is ClosingStockSubmi
     });
 }
 
+function purchaseSubmissionHasDuplicates(items: PurchaseSubmissionLine[]) {
+  const keys = items.map((item) => item.newVariation ? `${item.productId}\u0000${item.newVariation.variation.trim().toLocaleLowerCase()}` : item.productId);
+  return new Set(keys).size !== keys.length;
+}
+
+function validNewPurchaseVariation(value: unknown): value is { variation: string; weightGrams: number } {
+  if (!value || typeof value !== "object") return false;
+  const variation = value as Record<string, unknown>;
+  return typeof variation.variation === "string" && variation.variation.trim().length > 0 && variation.variation.trim().length <= 40 &&
+    typeof variation.weightGrams === "number" && Number.isFinite(variation.weightGrams) && variation.weightGrams >= 0;
+}
+
 function validPurchaseSubmission(value: unknown): value is PurchaseSubmission {
   if (!value || typeof value !== "object") return false;
   const body = value as Record<string, unknown>;
@@ -392,7 +419,9 @@ function validPurchaseSubmission(value: unknown): value is PurchaseSubmission {
       if (!item || typeof item !== "object") return false;
       const line = item as Record<string, unknown>;
       return typeof line.productId === "string" && Number.isInteger(line.cartons) && (line.cartons as number) >= 0 &&
-        Number.isInteger(line.extraQuantity) && (line.extraQuantity as number) >= 0;
+        Number.isInteger(line.extraQuantity) && (line.extraQuantity as number) >= 0 &&
+        typeof line.unitPrice === "number" && Number.isFinite(line.unitPrice) && line.unitPrice >= 0 &&
+        (line.newVariation === undefined || validNewPurchaseVariation(line.newVariation));
     });
 }
 
@@ -412,6 +441,14 @@ function buildInventoryLines(submittedItems: TransferSubmissionLine[], productBy
       totalWeightKg: totalQuantity * product.weightGrams / 1000,
     };
   }).filter((item) => item.totalQuantity > 0);
+}
+
+function buildPurchaseLines(submittedItems: PurchaseSubmissionLine[], productById: Map<string, InventoryProduct>) {
+  const priceByProductId = new Map(submittedItems.map((item) => [item.productId, item.unitPrice]));
+  return buildInventoryLines(submittedItems, productById).map((item) => {
+    const unitPrice = priceByProductId.get(item.productId)!;
+    return { ...item, unitPrice, lineAmount: Math.round(item.totalQuantity * unitPrice * 100) / 100 };
+  });
 }
 
 function testingExceedsCount(submittedItems: ClosingStockSubmissionLine[], productById: Map<string, InventoryProduct>) {
@@ -470,7 +507,7 @@ async function getInventoryDatabase() {
   const { database, client, ready } = getDatabase();
   inventoryIndexes ??= ready.then(async () => {
     await database.collection("sales").dropIndex("importId_1_rowNumber_1").catch((error: { codeName?: string }) => {
-      if (error.codeName !== "IndexNotFound") throw error;
+      if (error.codeName !== "IndexNotFound" && error.codeName !== "NamespaceNotFound") throw error;
     });
     await Promise.all([
       database.collection<InventoryProduct>("products").createIndex({ productId: 1 }, { unique: true }),
@@ -493,6 +530,8 @@ async function getInventoryDatabase() {
       database.collection<InventoryClosingStock>("closingStocks").createIndex({ storeId: 1, closingDate: -1, createdAt: -1 }),
       database.collection<InventoryPurchase>("purchases").createIndex({ purchaseId: 1 }, { unique: true }),
       database.collection<InventoryPurchase>("purchases").createIndex({ storeId: 1, status: 1, purchaseDate: 1 }),
+      database.collection<PurchaseImage>("purchaseImages").createIndex({ imageId: 1 }, { unique: true }),
+      database.collection<PurchaseImage>("purchaseImages").createIndex({ purchaseId: 1, createdAt: 1 }),
       database.collection<AuditLogRecord>("auditLogs").createIndex({ entityId: 1, createdAt: -1 }),
       database.collection<AuditLogRecord>("auditLogs").createIndex({ createdAt: -1 }),
     ]);
@@ -546,7 +585,14 @@ function canChangeTransfer(user: { role: string; storeId?: string }, transfer: P
   return user.role === "admin" || (user.role === "store_admin" && transfer.fromStoreId === user.storeId);
 }
 
+function canAccessPurchase(user: { role: string; storeId?: string }, purchase: Pick<InventoryPurchase, "storeId">) {
+  return user.role === "admin" || purchase.storeId === user.storeId;
+}
+
 type AuditLogAction =
+  | "product.create"
+  | "product.update"
+  | "product.delete"
   | "stock_transfer.create"
   | "stock_transfer.update"
   | "stock_transfer.delete"
@@ -554,7 +600,9 @@ type AuditLogAction =
   | "closing_stock.update"
   | "closing_stock.confirm"
   | "closing_stock.reject"
-  | "closing_stock.delete";
+  | "closing_stock.delete"
+  | "purchase.update"
+  | "purchase.delete";
 
 type AuditLogRecord = {
   auditLogId: string;
@@ -604,6 +652,27 @@ function validProduct(body: Record<string, unknown>) {
   );
 }
 
+function validProductCreation(body: Record<string, unknown>) {
+  if (typeof body.productId !== "string" || !/^PRD-\d{4}-[A-F0-9]{12}$/.test(body.productId) ||
+      typeof body.name !== "string" || !body.name.trim() || body.name.trim().length > 100 ||
+      typeof body.category !== "string" || !body.category.trim() ||
+      (body.addToTemplate !== undefined && typeof body.addToTemplate !== "boolean") ||
+      !Array.isArray(body.variations) || !body.variations.length) return false;
+  const seenVariations = new Set<string>();
+  return body.variations.every((value: unknown) => {
+    if (!value || typeof value !== "object") return false;
+    const variation = value as Record<string, unknown>;
+    if (typeof variation.variation !== "string" || !variation.variation.trim() ||
+        typeof variation.unit !== "string" || !variation.unit.trim() ||
+        typeof variation.price !== "number" || !Number.isFinite(variation.price) || variation.price < 0 ||
+        typeof variation.weightGrams !== "number" || !Number.isFinite(variation.weightGrams) || variation.weightGrams < 0) return false;
+    const key = variation.variation.trim().toLocaleLowerCase();
+    if (seenVariations.has(key)) return false;
+    seenVariations.add(key);
+    return true;
+  });
+}
+
 async function productOptionsExist(database: Db, product: Record<string, unknown>) {
   const matches = await database.collection<InventoryOption>("inventoryOptions").find({
     $or: [
@@ -636,6 +705,40 @@ export const listProducts: RequestHandler = async (request, response) => {
   }
 };
 
+export const listProductChangeLog: RequestHandler = async (request, response) => {
+  const requestedProductId = String(request.params.productId ?? "");
+  if (!/^PRD-\d{4}-[A-F0-9]{12}$/.test(requestedProductId)) {
+    response.status(400).json({ message: "Invalid product ID." });
+    return;
+  }
+  try {
+    const context = await authorize(request, response);
+    if (!context) return;
+    const changes = await context.database.collection<AuditLogRecord>("auditLogs").find({
+      entityId: requestedProductId,
+      action: { $in: ["product.create", "product.update", "product.delete"] },
+    }, { projection: { _id: 0, auditLogId: 1, action: 1, actorUserId: 1, actorRole: 1, details: 1, createdAt: 1 } }).sort({ createdAt: -1 }).limit(100).toArray();
+    response.status(200).json(changes);
+  } catch {
+    handleDatabaseError(response);
+  }
+};
+
+function productAuditSnapshot(product: InventoryProduct) {
+  return {
+    productId: product.productId,
+    productNumber: product.productNumber ?? null,
+    name: product.name,
+    category: product.category,
+    price: product.price,
+    variation: product.variation,
+    unitsPerCarton: product.unitsPerCarton,
+    unit: product.unit,
+    weightGrams: product.weightGrams,
+    addToTemplate: product.addToTemplate === true,
+  };
+}
+
 function duplicateProductMessage(error: unknown) {
   if (!error || typeof error !== "object" || !("code" in error) || error.code !== 11000) return undefined;
   const keyPattern = "keyPattern" in error && error.keyPattern && typeof error.keyPattern === "object" ? error.keyPattern : {};
@@ -644,34 +747,50 @@ function duplicateProductMessage(error: unknown) {
 
 export const createProduct: RequestHandler = async (request, response) => {
   const body = request.body as Record<string, unknown>;
-  if (!body || typeof body !== "object" || !validProduct(body) || typeof body.productNumber !== "number" || !Number.isSafeInteger(body.productNumber) || body.productNumber < 1) {
-    response.status(400).json({ message: "Check the product details and try again." });
+  if (!body || typeof body !== "object" || !validProductCreation(body)) {
+    response.status(400).json({ message: "Check the product name and each variation's price, unit, and weight." });
     return;
   }
   try {
     const context = await authorize(request, response);
     if (!context) return;
-    if (!(await productOptionsExist(context.database, body))) {
-      response.status(400).json({ message: "Select a saved category, variation, and unit." });
+    const variationInputs = body.variations as Record<string, unknown>[];
+    const savedOptions = await Promise.all(variationInputs.map((variation) => productOptionsExist(context.database, {
+      category: body.category,
+      variation: variation.variation,
+      unit: variation.unit,
+    })));
+    if (savedOptions.some((valid) => !valid)) {
+      response.status(400).json({ message: "Select a saved category, variation, and unit for every variation." });
       return;
     }
-    const product: InventoryProduct = {
-      productId: body.productId as string,
-      productNumber: body.productNumber as number,
+    const createdAt = new Date();
+    const products: InventoryProduct[] = variationInputs.map((variation, index) => ({
+      productId: index === 0 ? body.productId as string : productId(),
       name: (body.name as string).trim(),
       category: (body.category as string).trim(),
-      price: body.price as number,
-      variation: (body.variation as string).trim(),
-      unitsPerCarton: body.unitsPerCarton as number,
-      unit: (body.unit as string).trim(),
-      quantity: typeof body.quantity === "number" ? body.quantity : 0,
-      weightGrams: body.weightGrams as number,
-      weightKg: (body.weightGrams as number) / 1000,
+      price: variation.price as number,
+      variation: (variation.variation as string).trim(),
+      unitsPerCarton: 1,
+      unit: (variation.unit as string).trim(),
+      quantity: 0,
+      weightGrams: variation.weightGrams as number,
+      weightKg: (variation.weightGrams as number) / 1000,
       addToTemplate: body.addToTemplate === true,
-      createdAt: new Date(),
-    };
-    await context.database.collection<InventoryProduct>("products").insertOne(product);
-    response.status(201).json(product);
+      createdAt,
+    }));
+    const session = context.client.startSession();
+    try {
+      await session.withTransaction(async () => {
+        await context.database.collection<InventoryProduct>("products").insertMany(products, { session });
+        for (const product of products) {
+          await recordAuditLog(context.database, session, context.user, { action: "product.create", entityId: product.productId, details: { product: productAuditSnapshot(product) } });
+        }
+      });
+    } finally {
+      await session.endSession();
+    }
+    response.status(201).json({ products });
   } catch (error) {
     const duplicateMessage = duplicateProductMessage(error);
     if (duplicateMessage) {
@@ -684,7 +803,7 @@ export const createProduct: RequestHandler = async (request, response) => {
 
 export const updateProduct: RequestHandler = async (request, response) => {
   const body = request.body as Record<string, unknown>;
-  const routeId = request.params.productId;
+  const routeId = String(request.params.productId ?? "");
   if (!body || typeof body !== "object" || !validProduct(body) || body.productId !== routeId) {
     response.status(400).json({ message: "Check the product details and try again." });
     return;
@@ -696,22 +815,40 @@ export const updateProduct: RequestHandler = async (request, response) => {
       response.status(400).json({ message: "Select a saved category, variation, and unit." });
       return;
     }
-    const result = await context.database.collection<InventoryProduct>("products").updateOne(
-      { productId: routeId },
-      { $set: {
-        ...(typeof body.productNumber === "number" ? { productNumber: body.productNumber } : {}),
-        name: (body.name as string).trim(),
-        category: (body.category as string).trim(),
-        price: body.price as number,
-        variation: (body.variation as string).trim(),
-        unitsPerCarton: body.unitsPerCarton as number,
-        unit: (body.unit as string).trim(),
-        weightGrams: body.weightGrams as number,
-        weightKg: (body.weightGrams as number) / 1000,
-        addToTemplate: body.addToTemplate === true,
-      }, ...(body.productNumber === null ? { $unset: { productNumber: "" } } : {}) },
-    );
-    if (!result.matchedCount) {
+    const products = context.database.collection<InventoryProduct>("products");
+    const session = context.client.startSession();
+    let productFound = false;
+    try {
+      await session.withTransaction(async () => {
+        const existing = await products.findOne({ productId: routeId }, { session });
+        if (!existing) return;
+        productFound = true;
+        const changes = {
+          ...(typeof body.productNumber === "number" ? { productNumber: body.productNumber } : {}),
+          name: (body.name as string).trim(),
+          category: (body.category as string).trim(),
+          price: body.price as number,
+          variation: (body.variation as string).trim(),
+          unitsPerCarton: body.unitsPerCarton as number,
+          unit: (body.unit as string).trim(),
+          weightGrams: body.weightGrams as number,
+          weightKg: (body.weightGrams as number) / 1000,
+          addToTemplate: body.addToTemplate === true,
+        };
+        const before = productAuditSnapshot(existing);
+        const after = productAuditSnapshot({ ...existing, ...changes, ...(body.productNumber === null ? { productNumber: undefined } : {}) });
+        const changed = Object.keys(after).some((key) => before[key as keyof typeof before] !== after[key as keyof typeof after]);
+        await products.updateOne(
+          { productId: routeId },
+          { $set: changes, ...(body.productNumber === null ? { $unset: { productNumber: "" } } : {}) },
+          { session },
+        );
+        if (changed) await recordAuditLog(context.database, session, context.user, { action: "product.update", entityId: routeId, details: { before, after } });
+      });
+    } finally {
+      await session.endSession();
+    }
+    if (!productFound) {
       response.status(404).json({ message: "Product not found." });
       return;
     }
@@ -727,11 +864,24 @@ export const updateProduct: RequestHandler = async (request, response) => {
 };
 
 export const deleteProduct: RequestHandler = async (request, response) => {
+  const routeId = String(request.params.productId ?? "");
   try {
     const context = await authorize(request, response);
     if (!context) return;
-    const result = await context.database.collection<InventoryProduct>("products").deleteOne({ productId: request.params.productId });
-    if (!result.deletedCount) {
+    const products = context.database.collection<InventoryProduct>("products");
+    const session = context.client.startSession();
+    let deletedProduct: InventoryProduct | null = null;
+    try {
+      await session.withTransaction(async () => {
+        deletedProduct = await products.findOne({ productId: routeId }, { session });
+        if (!deletedProduct) return;
+        await products.deleteOne({ productId: routeId }, { session });
+        await recordAuditLog(context.database, session, context.user, { action: "product.delete", entityId: routeId, details: { product: productAuditSnapshot(deletedProduct) } });
+      });
+    } finally {
+      await session.endSession();
+    }
+    if (!deletedProduct) {
       response.status(404).json({ message: "Product not found." });
       return;
     }
@@ -2518,8 +2668,8 @@ export const createPurchase: RequestHandler = async (request, response) => {
     return;
   }
   const body = request.body;
-  if (new Set(body.items.map((item) => item.productId)).size !== body.items.length) {
-    response.status(400).json({ message: "Choose each product only once." });
+  if (purchaseSubmissionHasDuplicates(body.items)) {
+    response.status(400).json({ message: "Choose each product variation only once." });
     return;
   }
   try {
@@ -2540,18 +2690,69 @@ export const createPurchase: RequestHandler = async (request, response) => {
       response.status(400).json({ message: "Select an existing store or warehouse." });
       return;
     }
-    const products = await context.database.collection<InventoryProduct>("products").find({
-      productId: { $in: body.items.map((item) => item.productId) },
-      addToTemplate: true,
-    }).toArray();
-    const productById = new Map(products.map((product) => [product.productId, product]));
-    if (productById.size !== body.items.length) {
-      response.status(400).json({ message: "One or more selected products are unavailable or not enabled for templates." });
+    const productCollection = context.database.collection<InventoryProduct>("products");
+    const baseProducts = await productCollection.find({ productId: { $in: body.items.map((item) => item.productId) } }).toArray();
+    const productById = new Map<string, InventoryProduct>(baseProducts.map((product) => [product.productId, product]));
+    if (body.items.some((item) => !productById.has(item.productId))) {
+      response.status(400).json({ message: "One or more selected products are unavailable." });
       return;
     }
-    const items = buildInventoryLines(body.items, productById);
+    const variationValues = [...new Set(body.items.flatMap((item) => item.newVariation ? [item.newVariation.variation.trim().toLocaleLowerCase()] : []))];
+    if (variationValues.length) {
+      const savedVariations = await context.database.collection<InventoryOption>("inventoryOptions").find({ kind: "variation", normalizedValue: { $in: variationValues } }).toArray();
+      const savedVariationNames = new Set(savedVariations.map((option) => option.normalizedValue));
+      if (variationValues.some((variation) => !savedVariationNames.has(variation))) {
+        response.status(400).json({ message: "Choose a saved variation option." });
+        return;
+      }
+    }
+    const createdProducts: InventoryProduct[] = [];
+    const resolvedItems: PurchaseSubmissionLine[] = [];
+    const variantCache = new Map<string, InventoryProduct[]>();
+    for (const item of body.items) {
+      const baseProduct = productById.get(item.productId)!;
+      if (!item.newVariation) {
+        resolvedItems.push(item);
+        continue;
+      }
+      const variation = item.newVariation.variation.trim();
+      const cacheKey = `${baseProduct.name}\u0000${baseProduct.category}`;
+      let variants = variantCache.get(cacheKey);
+      if (!variants) {
+        variants = await productCollection.find({ name: baseProduct.name, category: baseProduct.category }).toArray();
+        variantCache.set(cacheKey, variants);
+      }
+      const existingVariant = variants.find((product) => product.variation.toLocaleLowerCase() === variation.toLocaleLowerCase());
+      let selectedProduct = existingVariant;
+      if (!selectedProduct) {
+        selectedProduct = {
+          productId: productId(),
+          name: baseProduct.name,
+          category: baseProduct.category,
+          price: baseProduct.price,
+          variation,
+          unitsPerCarton: baseProduct.unitsPerCarton,
+          unit: baseProduct.unit,
+          quantity: 0,
+          weightGrams: item.newVariation.weightGrams,
+          weightKg: item.newVariation.weightGrams / 1000,
+          addToTemplate: baseProduct.addToTemplate === true,
+          createdAt: new Date(),
+        };
+        createdProducts.push(selectedProduct);
+        variants.push(selectedProduct);
+      }
+      productById.set(selectedProduct.productId, selectedProduct);
+      const { newVariation: _newVariation, ...resolvedItem } = item;
+      resolvedItems.push({ ...resolvedItem, productId: selectedProduct.productId });
+    }
+    if (new Set(resolvedItems.map((item) => item.productId)).size !== resolvedItems.length) {
+      response.status(400).json({ message: "Choose each product variation only once." });
+      return;
+    }
+    const items = buildPurchaseLines(resolvedItems, productById);
     if (!items.length) {
-      response.status(400).json({ message: "Enter cartons or extra quantity for at least one product." });
+      response.status(400).json({ message: "Enter a quantity of at least one for a product." });
       return;
     }
     const record: InventoryPurchase = {
@@ -2565,11 +2766,325 @@ export const createPurchase: RequestHandler = async (request, response) => {
       items,
       totalQuantity: items.reduce((total, item) => total + item.totalQuantity, 0),
       totalWeightKg: items.reduce((total, item) => total + item.totalWeightKg, 0),
+      totalAmount: Math.round(items.reduce((total, item) => total + item.lineAmount, 0) * 100) / 100,
       status: "pending",
       createdAt: new Date(),
     };
-    await context.database.collection<InventoryPurchase>("purchases").insertOne(record);
+    const session = context.client.startSession();
+    try {
+      await session.withTransaction(async () => {
+        if (createdProducts.length) {
+          await productCollection.insertMany(createdProducts, { session });
+          for (const product of createdProducts) {
+            await recordAuditLog(context.database, session, context.user, { action: "product.create", entityId: product.productId, details: { product: productAuditSnapshot(product), source: "purchase", purchaseId: record.purchaseId, billNumber: record.billNumber } });
+          }
+        }
+        await context.database.collection<InventoryPurchase>("purchases").insertOne(record, { session });
+      });
+    } finally {
+      await session.endSession();
+    }
     response.status(201).json(record);
+  } catch {
+    handleDatabaseError(response);
+  }
+};
+
+export const updatePurchase: RequestHandler = async (request, response) => {
+  const requestedPurchaseId = request.params.purchaseId;
+  if (typeof requestedPurchaseId !== "string" || !/^PUR-\d{4}-[A-F0-9]{12}$/.test(requestedPurchaseId) || !validPurchaseSubmission(request.body)) {
+    response.status(400).json({ message: "Enter valid purchase details." });
+    return;
+  }
+  const body = request.body;
+  if (purchaseSubmissionHasDuplicates(body.items)) {
+    response.status(400).json({ message: "Choose each product variation only once." });
+    return;
+  }
+  try {
+    const context = await authorize(request, response, ["admin", "store_admin", "store"]);
+    if (!context) return;
+    const purchases = context.database.collection<InventoryPurchase>("purchases");
+    const existing = await purchases.findOne({ purchaseId: requestedPurchaseId });
+    if (!existing) {
+      response.status(404).json({ message: "Purchase record not found." });
+      return;
+    }
+    if (context.user.role !== "admin" && (existing.storeId !== context.user.storeId || body.storeId !== context.user.storeId)) {
+      response.status(403).json({ message: "Purchases are limited to your assigned warehouse." });
+      return;
+    }
+    const vendorName = body.vendorName.trim();
+    const vendor = await context.database.collection<InventoryOption>("inventoryOptions").findOne({ kind: "vendor", normalizedValue: vendorName.toLocaleLowerCase() });
+    if (!vendor) {
+      response.status(400).json({ message: "Select an existing vendor or create a new one." });
+      return;
+    }
+    const store = await context.database.collection<InventoryStore>("stores").findOne({ storeId: body.storeId });
+    if (!store) {
+      response.status(400).json({ message: "Select an existing store or warehouse." });
+      return;
+    }
+    const productIds = body.items.map((item) => item.productId);
+    const products = await context.database.collection<InventoryProduct>("products").find({
+      productId: { $in: productIds },
+    }).toArray();
+    const productById = new Map(products.map((product) => [product.productId, product]));
+    if (productById.size !== body.items.length) {
+      response.status(400).json({ message: "One or more selected products are unavailable or not enabled for templates." });
+      return;
+    }
+    const items = buildPurchaseLines(body.items, productById);
+    if (!items.length) {
+      response.status(400).json({ message: "Enter cartons or extra quantity for at least one product." });
+      return;
+    }
+    const purchaseDate = new Date(body.purchaseDate);
+    const session = context.client.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const current = await purchases.findOne({ purchaseId: requestedPurchaseId }, { session });
+        if (!current) throw new PurchaseNotFoundError();
+        if (context.user.role !== "admin" && (current.storeId !== context.user.storeId || store.storeId !== context.user.storeId)) throw new AccessDeniedError();
+        if (current.status === "confirmed") {
+          const stores = context.database.collection<InventoryStore>("stores");
+          for (const storeId of [...new Set([current.storeId, store.storeId])].sort()) {
+            const lockResult = await stores.updateOne({ storeId }, { $inc: { stockRevision: 1 } }, { session });
+            if (!lockResult.matchedCount) throw new StockValidationError("A selected warehouse no longer exists.");
+          }
+          const stockByStore = new Map<string, Awaited<ReturnType<typeof getStoreStock>>>();
+          for (const storeId of new Set([current.storeId, store.storeId])) {
+            stockByStore.set(storeId, await getStoreStock(context.database, storeId, session, undefined, undefined, requestedPurchaseId));
+          }
+          const oldStock = stockByStore.get(current.storeId)!;
+          const newStock = stockByStore.get(store.storeId)!;
+          if (transferIncludedInClosing(current.purchaseDate, oldStock.latestClosingDate)) throw new StockValidationError("This purchase is included in a confirmed closing stock and can no longer be edited.");
+          if (transferIncludedInClosing(purchaseDate, newStock.latestClosingDate)) throw new StockValidationError("Purchase date must be after the latest confirmed closing stock.");
+          if (oldStock.latestMovementDate && current.purchaseDate < oldStock.latestMovementDate) throw new StockValidationError("This purchase cannot be edited because a later stock movement already exists.");
+          if (newStock.latestMovementDate && purchaseDate < newStock.latestMovementDate) throw new StockValidationError("Purchase date cannot be before a saved stock movement.");
+        }
+        const updatedFields = {
+          storeId: store.storeId,
+          storeName: store.name,
+          vendorName: vendor.value,
+          billNumber: body.billNumber.trim(),
+          purchaseDate,
+          items,
+          totalQuantity: items.reduce((total, item) => total + item.totalQuantity, 0),
+          totalWeightKg: items.reduce((total, item) => total + item.totalWeightKg, 0),
+          totalAmount: Math.round(items.reduce((total, item) => total + item.lineAmount, 0) * 100) / 100,
+          status: (current.status === "confirmed" ? "confirmed" : "pending") as PurchaseStatus,
+        };
+        const updateResult = await purchases.updateOne(
+          { purchaseId: requestedPurchaseId, status: current.status },
+          { $set: updatedFields, ...(current.status === "confirmed" ? {} : { $unset: { reviewedBy: "", reviewedAt: "" } }) },
+          { session },
+        );
+        if (!updateResult.matchedCount) throw new StockValidationError("This purchase changed while it was being edited. Please try again.");
+        if (current.status === "confirmed") {
+          const productsCollection = context.database.collection<InventoryProduct>("products");
+          const oldPriceByProductId = new Map(current.items.map((item) => [item.productId, item.unitPrice]));
+          for (const item of items) {
+            const oldPrice = oldPriceByProductId.get(item.productId);
+            if (oldPrice !== undefined && oldPrice === item.unitPrice) continue;
+            const currentProduct = await productsCollection.findOne({ productId: item.productId }, { session });
+            if (!currentProduct || (oldPrice !== undefined && currentProduct.price !== oldPrice) || currentProduct.price === item.unitPrice) continue;
+            const before = productAuditSnapshot(currentProduct);
+            const after = productAuditSnapshot({ ...currentProduct, price: item.unitPrice });
+            const priceUpdate = await productsCollection.updateOne({ productId: item.productId, price: currentProduct.price }, { $set: { price: item.unitPrice } }, { session });
+            if (!priceUpdate.matchedCount) throw new StockValidationError("A product price changed while this purchase was being edited. Please try again.");
+            await recordAuditLog(context.database, session, context.user, { action: "product.update", entityId: item.productId, details: { before, after, source: "purchase_correction", purchaseId: requestedPurchaseId, billNumber: body.billNumber.trim() } });
+          }
+        }
+        await recordAuditLog(context.database, session, context.user, {
+          action: "purchase.update",
+          entityId: requestedPurchaseId,
+          details: { status: current.status, before: { storeId: current.storeId, billNumber: current.billNumber, purchaseDate: current.purchaseDate, items: current.items }, after: updatedFields },
+        });
+      });
+      response.status(200).json({ message: existing.status === "confirmed" ? "Confirmed purchase corrected; warehouse stock has been updated." : "Purchase updated and submitted for approval." });
+    } finally {
+      await session.endSession();
+    }
+  } catch (error) {
+    if (error instanceof PurchaseNotFoundError) {
+      response.status(404).json({ message: "Purchase record not found." });
+      return;
+    }
+    if (error instanceof AccessDeniedError) {
+      response.status(403).json({ message: "This purchase is outside your assigned warehouse." });
+      return;
+    }
+    if (error instanceof StockValidationError) {
+      response.status(409).json({ message: error.message });
+      return;
+    }
+    handleDatabaseError(response);
+  }
+};
+
+export const deletePurchase: RequestHandler = async (request, response) => {
+  const requestedPurchaseId = request.params.purchaseId;
+  if (typeof requestedPurchaseId !== "string" || !/^PUR-\d{4}-[A-F0-9]{12}$/.test(requestedPurchaseId)) {
+    response.status(400).json({ message: "Choose a valid purchase." });
+    return;
+  }
+  try {
+    const context = await authorize(request, response, ["admin", "store_admin", "store"]);
+    if (!context) return;
+    const purchases = context.database.collection<InventoryPurchase>("purchases");
+    const session = context.client.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const purchase = await purchases.findOne({ purchaseId: requestedPurchaseId }, { session });
+        if (!purchase) throw new PurchaseNotFoundError();
+        if (context.user.role !== "admin" && purchase.storeId !== context.user.storeId) throw new AccessDeniedError();
+        if (purchase.status === "confirmed") {
+          const lockResult = await context.database.collection<InventoryStore>("stores").updateOne({ storeId: purchase.storeId }, { $inc: { stockRevision: 1 } }, { session });
+          if (!lockResult.matchedCount) throw new StockValidationError("The purchase warehouse no longer exists.");
+          const stock = await getStoreStock(context.database, purchase.storeId, session, undefined, undefined, requestedPurchaseId);
+          if (transferIncludedInClosing(purchase.purchaseDate, stock.latestClosingDate)) throw new StockValidationError("This purchase is included in a confirmed closing stock and can no longer be deleted.");
+          if (stock.latestMovementDate && purchase.purchaseDate < stock.latestMovementDate) throw new StockValidationError("This purchase cannot be deleted because a later stock movement already exists.");
+        }
+        const result = await purchases.deleteOne({ purchaseId: requestedPurchaseId, status: purchase.status }, { session });
+        if (!result.deletedCount) throw new StockValidationError("This purchase changed while it was being deleted. Please try again.");
+        await context.database.collection<PurchaseImage>("purchaseImages").deleteMany({ purchaseId: requestedPurchaseId }, { session });
+        await recordAuditLog(context.database, session, context.user, {
+          action: "purchase.delete",
+          entityId: requestedPurchaseId,
+          details: { status: purchase.status, storeId: purchase.storeId, billNumber: purchase.billNumber, purchaseDate: purchase.purchaseDate, items: purchase.items },
+        });
+      });
+      response.status(200).json({ message: "Purchase deleted; confirmed warehouse stock has been corrected." });
+    } finally {
+      await session.endSession();
+    }
+  } catch (error) {
+    if (error instanceof PurchaseNotFoundError) {
+      response.status(404).json({ message: "Purchase record not found." });
+      return;
+    }
+    if (error instanceof AccessDeniedError) {
+      response.status(403).json({ message: "This purchase is outside your assigned warehouse." });
+      return;
+    }
+    if (error instanceof StockValidationError) {
+      response.status(409).json({ message: error.message });
+      return;
+    }
+    handleDatabaseError(response);
+  }
+};
+
+export const listPurchaseImages: RequestHandler = async (request, response) => {
+  const requestedPurchaseId = request.params.purchaseId;
+  if (typeof requestedPurchaseId !== "string" || !/^PUR-\d{4}-[A-F0-9]{12}$/.test(requestedPurchaseId)) {
+    response.status(400).json({ message: "Choose a valid purchase." });
+    return;
+  }
+  try {
+    const context = await authorize(request, response, ["admin", "store_admin", "store"]);
+    if (!context) return;
+    const purchase = await context.database.collection<InventoryPurchase>("purchases").findOne({ purchaseId: requestedPurchaseId }, { projection: { _id: 0, storeId: 1 } });
+    if (!purchase) {
+      response.status(404).json({ message: "Purchase record not found." });
+      return;
+    }
+    if (!canAccessPurchase(context.user, purchase)) {
+      response.status(403).json({ message: "This purchase is outside your assigned warehouse." });
+      return;
+    }
+    const images = await context.database.collection<PurchaseImage>("purchaseImages").find({ purchaseId: requestedPurchaseId }, { projection: { _id: 0, data: 0 } }).sort({ createdAt: 1 }).toArray();
+    response.status(200).json(images);
+  } catch {
+    handleDatabaseError(response);
+  }
+};
+
+export const uploadPurchaseImage: RequestHandler = async (request, response) => {
+  const requestedPurchaseId = request.params.purchaseId;
+  const fileNameValue = request.query.fileName;
+  const fileName = typeof fileNameValue === "string" ? fileNameValue.trim().slice(0, 255) : "";
+  const mimeType = (request.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
+  if (typeof requestedPurchaseId !== "string" || !/^PUR-\d{4}-[A-F0-9]{12}$/.test(requestedPurchaseId) || !fileName || !mimeType.startsWith("image/") || !Buffer.isBuffer(request.body) || request.body.length === 0) {
+    response.status(400).json({ message: "Choose a valid image file." });
+    return;
+  }
+  try {
+    const context = await authorize(request, response, ["admin", "store_admin", "store"]);
+    if (!context) return;
+    const purchase = await context.database.collection<InventoryPurchase>("purchases").findOne({ purchaseId: requestedPurchaseId }, { projection: { _id: 0, storeId: 1 } });
+    if (!purchase) {
+      response.status(404).json({ message: "Purchase record not found." });
+      return;
+    }
+    if (!canAccessPurchase(context.user, purchase)) {
+      response.status(403).json({ message: "This purchase is outside your assigned warehouse." });
+      return;
+    }
+    const summary: PurchaseImageSummary = { imageId: imageId(), purchaseId: requestedPurchaseId, fileName, mimeType, size: request.body.length, createdAt: new Date() };
+    await context.database.collection<PurchaseImage>("purchaseImages").insertOne({ ...summary, data: new Binary(request.body) });
+    response.status(201).json(summary);
+  } catch {
+    handleDatabaseError(response);
+  }
+};
+
+export const getPurchaseImage: RequestHandler = async (request, response) => {
+  const requestedPurchaseId = request.params.purchaseId;
+  if (typeof requestedPurchaseId !== "string" || !/^PUR-\d{4}-[A-F0-9]{12}$/.test(requestedPurchaseId)) {
+    response.status(400).json({ message: "Choose a valid purchase." });
+    return;
+  }
+  try {
+    const context = await authorize(request, response, ["admin", "store_admin", "store"]);
+    if (!context) return;
+    const purchase = await context.database.collection<InventoryPurchase>("purchases").findOne({ purchaseId: requestedPurchaseId }, { projection: { _id: 0, storeId: 1 } });
+    if (!purchase) {
+      response.status(404).json({ message: "Purchase record not found." });
+      return;
+    }
+    if (!canAccessPurchase(context.user, purchase)) {
+      response.status(403).json({ message: "This purchase is outside your assigned warehouse." });
+      return;
+    }
+    const image = await context.database.collection<PurchaseImage>("purchaseImages").findOne({ purchaseId: requestedPurchaseId, imageId: request.params.imageId });
+    if (!image) {
+      response.status(404).json({ message: "Image not found." });
+      return;
+    }
+    response.setHeader("Content-Type", image.mimeType);
+    response.setHeader("Cache-Control", "private, max-age=3600");
+    response.status(200).send(Buffer.from(image.data.buffer).subarray(0, image.data.length()));
+  } catch {
+    handleDatabaseError(response);
+  }
+};
+
+export const deletePurchaseImage: RequestHandler = async (request, response) => {
+  const requestedPurchaseId = request.params.purchaseId;
+  if (typeof requestedPurchaseId !== "string" || !/^PUR-\d{4}-[A-F0-9]{12}$/.test(requestedPurchaseId)) {
+    response.status(400).json({ message: "Choose a valid purchase." });
+    return;
+  }
+  try {
+    const context = await authorize(request, response, ["admin", "store_admin", "store"]);
+    if (!context) return;
+    const purchase = await context.database.collection<InventoryPurchase>("purchases").findOne({ purchaseId: requestedPurchaseId }, { projection: { _id: 0, storeId: 1 } });
+    if (!purchase) {
+      response.status(404).json({ message: "Purchase record not found." });
+      return;
+    }
+    if (!canAccessPurchase(context.user, purchase)) {
+      response.status(403).json({ message: "This purchase is outside your assigned warehouse." });
+      return;
+    }
+    const result = await context.database.collection<PurchaseImage>("purchaseImages").deleteOne({ purchaseId: requestedPurchaseId, imageId: request.params.imageId });
+    if (!result.deletedCount) {
+      response.status(404).json({ message: "Image not found." });
+      return;
+    }
+    response.status(200).json({ message: "Image deleted." });
   } catch {
     handleDatabaseError(response);
   }
@@ -2627,6 +3142,18 @@ export const decidePurchase: RequestHandler = async (request, response) => {
         const currentStock = await getStoreStock(context.database, pendingPurchase.storeId, session);
         if ((currentStock.latestClosingDate && pendingPurchase.purchaseDate <= currentStock.latestClosingDate) || (currentStock.latestMovementDate && pendingPurchase.purchaseDate < currentStock.latestMovementDate)) {
           throw new StockValidationError("Purchase date must be after the latest confirmed closing stock and not before a saved stock movement.");
+        }
+        const productCollection = context.database.collection<InventoryProduct>("products");
+        const currentProducts = await productCollection.find({ productId: { $in: pendingPurchase.items.map((item) => item.productId) } }, { session }).toArray();
+        const currentProductsById = new Map(currentProducts.map((product) => [product.productId, product]));
+        for (const item of pendingPurchase.items) {
+          const currentProduct = currentProductsById.get(item.productId);
+          if (!currentProduct || item.unitPrice === undefined || currentProduct.price === item.unitPrice) continue;
+          const before = productAuditSnapshot(currentProduct);
+          const after = productAuditSnapshot({ ...currentProduct, price: item.unitPrice });
+          const priceUpdate = await productCollection.updateOne({ productId: item.productId, price: currentProduct.price }, { $set: { price: item.unitPrice } }, { session });
+          if (!priceUpdate.matchedCount) throw new StockValidationError("A product price changed while this purchase was being confirmed. Please try again.");
+          await recordAuditLog(context.database, session, context.user, { action: "product.update", entityId: item.productId, details: { before, after, source: "purchase", purchaseId: pendingPurchase.purchaseId, billNumber: pendingPurchase.billNumber } });
         }
         const result = await purchases.updateOne(
           { purchaseId: requestedPurchaseId, status: "pending" },
@@ -2714,8 +3241,8 @@ function duplicateStoreMessage(error: unknown) {
 
 export const createStore: RequestHandler = async (request, response) => {
   const body = request.body as Record<string, unknown>;
-  if (!body || typeof body !== "object" || typeof body.storeId !== "string" || body.storeId.trim().length < 1 || body.storeId.trim().length > 40 || typeof body.storeNumber !== "number" || !Number.isSafeInteger(body.storeNumber) || body.storeNumber < 1 || typeof body.name !== "string" || body.name.trim().length < 1 || body.name.trim().length > 100 || typeof body.address !== "string" || body.address.trim().length < 1 || body.address.trim().length > 500) {
-    response.status(400).json({ message: "Enter a valid store name, number, ID, and address." });
+  if (!body || typeof body !== "object" || typeof body.storeId !== "string" || body.storeId.trim().length < 1 || body.storeId.trim().length > 40 || (body.storeNumber !== undefined && body.storeNumber !== null && (typeof body.storeNumber !== "number" || !Number.isSafeInteger(body.storeNumber) || body.storeNumber < 1)) || typeof body.name !== "string" || body.name.trim().length < 1 || body.name.trim().length > 100 || typeof body.address !== "string" || body.address.trim().length < 1 || body.address.trim().length > 500) {
+    response.status(400).json({ message: "Enter a valid store name, ID, and address." });
     return;
   }
   try {
@@ -2723,7 +3250,7 @@ export const createStore: RequestHandler = async (request, response) => {
     if (!context) return;
     const store: InventoryStore = {
       storeId: body.storeId.trim(),
-      storeNumber: body.storeNumber as number,
+      ...(typeof body.storeNumber === "number" ? { storeNumber: body.storeNumber } : {}),
       name: body.name.trim(),
       address: body.address.trim(),
       createdAt: new Date(),

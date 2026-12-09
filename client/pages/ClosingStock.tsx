@@ -407,19 +407,32 @@ export default function ClosingStock() {
                 </section>
                 <div className="mt-7 border-t border-white/[0.07] pt-6">
                   <div className="mb-4"><h2 className="text-[13px] font-semibold">Products to count</h2><p className="mt-1 text-[10px] text-white/35">Totals use each product’s saved Qty per carton and gram weight. Testing qty is removed from the final qty and weight.</p></div>
-                  <div className="overflow-x-auto rounded-xl border border-white/[0.07]">
-                    <table className="w-full min-w-[980px] text-left">
-                      <thead><tr className="border-b border-white/[0.07] bg-white/[0.02] text-[9px] font-semibold uppercase tracking-[0.13em] text-white/35"><th className="px-3 py-3">Product / variation</th><th className="w-[130px] px-3 py-3">Cartons</th><th className="w-[130px] px-3 py-3">Extra qty</th><th className="w-[130px] px-3 py-3">Testing qty</th><th className="w-[120px] px-3 py-3">Total qty</th><th className="w-[120px] px-3 py-3">Final qty</th><th className="w-[130px] px-3 py-3">Total weight</th></tr></thead>
-                      <tbody>{calculatedRows.map((row) => <tr key={row.productId} className="border-b border-white/[0.045] last:border-0">
-                        <td className="px-3 py-3.5"><p className="text-[11px] font-medium text-white/85">{row.product?.name ?? "Product unavailable"}</p><p className="mt-1 text-[9px] text-white/40">{row.product?.variation ?? ""} · {row.product?.unitsPerCarton ?? 0} {row.product?.unit ?? "units"} / carton</p></td>
-                        <td className="px-3 py-3"><input aria-label={`${row.product?.name ?? "Product"} cartons`} type="number" min="0" step="1" value={row.cartons} onChange={(event) => updateRow(row.productId, "cartons", event.target.value)} className="h-10 w-full rounded-lg border border-white/[0.09] bg-[#020B1F] px-2.5 text-[11px] text-white outline-none focus:border-[#2563EB]/60" /></td>
-                        <td className="px-3 py-3"><input aria-label={`${row.product?.name ?? "Product"} extra quantity`} type="number" min="0" step="1" value={row.extraQuantity} onChange={(event) => updateRow(row.productId, "extraQuantity", event.target.value)} className="h-10 w-full rounded-lg border border-white/[0.09] bg-[#020B1F] px-2.5 text-[11px] text-white outline-none focus:border-[#2563EB]/60" /></td>
-                        <td className="px-3 py-3"><input aria-label={`${row.product?.name ?? "Product"} testing quantity`} type="number" min="0" step="1" value={row.testingQuantity} onChange={(event) => updateRow(row.productId, "testingQuantity", event.target.value)} className={`h-10 w-full rounded-lg border bg-[#020B1F] px-2.5 text-[11px] text-white outline-none focus:border-[#2563EB]/60 ${row.testingExceeds ? "border-[#e58b7e]/60" : "border-white/[0.09]"}`} /></td>
-                        <td className="px-3 py-3 font-mono text-[11px] text-white/70">{row.countedQuantity}</td>
-                        <td className="px-3 py-3 font-mono text-[11px] font-semibold text-[#2563EB]">{row.totalQuantity}</td>
-                        <td className="px-3 py-3 font-mono text-[11px] text-white/70">{row.totalWeightKg.toFixed(3)} kg</td>
-                      </tr>)}</tbody>
-                    </table>
+                  <div className="overflow-hidden rounded-xl border border-white/[0.07]">
+                    <div className="divide-y divide-white/[0.07] sm:hidden">
+                      {calculatedRows.map((row) => <article key={row.productId} className="p-3.5">
+                        <div className="min-w-0"><p className="text-[12px] font-medium text-white/85">{row.product?.name ?? "Product unavailable"}</p><p className="mt-1 text-[10px] leading-4 text-white/45">{row.product?.variation ?? ""} · {row.product?.unitsPerCarton ?? 0} {row.product?.unit ?? "units"} / carton</p></div>
+                        <div className="mt-3 grid grid-cols-2 gap-3">
+                          <label className="text-[10px] font-medium text-white/50">Cartons<input aria-label={`${row.product?.name ?? "Product"} cartons`} type="number" min="0" step="1" value={row.cartons} onChange={(event) => updateRow(row.productId, "cartons", event.target.value)} className={`${inputClass} mt-1 h-10`} /></label>
+                          <label className="text-[10px] font-medium text-white/50">Extra qty<input aria-label={`${row.product?.name ?? "Product"} extra quantity`} type="number" min="0" step="1" value={row.extraQuantity} onChange={(event) => updateRow(row.productId, "extraQuantity", event.target.value)} className={`${inputClass} mt-1 h-10`} /></label>
+                          <label className="text-[10px] font-medium text-white/50">Testing qty<input aria-label={`${row.product?.name ?? "Product"} testing quantity`} type="number" min="0" step="1" value={row.testingQuantity} onChange={(event) => updateRow(row.productId, "testingQuantity", event.target.value)} className={`mt-1 h-10 w-full rounded-xl border bg-[#020B1F] px-3 text-[12px] text-[#F1F5F9] outline-none focus:border-[#2563EB]/60 ${row.testingExceeds ? "border-[#e58b7e]/60" : "border-white/[0.09]"}`} /></label>
+                        </div>
+                        <div className="mt-3 grid grid-cols-3 gap-2 border-t border-white/[0.06] pt-3 text-[10px]"><div><p className="text-[9px] uppercase tracking-wide text-white/35">Counted</p><p className="mt-1 font-mono text-white/70">{row.countedQuantity}</p></div><div><p className="text-[9px] uppercase tracking-wide text-white/35">Final qty</p><p className="mt-1 font-mono font-semibold text-[#2563EB]">{row.totalQuantity}</p></div><div><p className="text-[9px] uppercase tracking-wide text-white/35">Weight</p><p className="mt-1 font-mono text-white/70">{row.totalWeightKg.toFixed(3)} kg</p></div></div>
+                      </article>)}
+                    </div>
+                    <div className="hidden overflow-x-auto sm:block">
+                      <table className="w-full min-w-[980px] text-left">
+                        <thead><tr className="border-b border-white/[0.07] bg-white/[0.02] text-[9px] font-semibold uppercase tracking-[0.13em] text-white/35"><th className="px-3 py-3">Product / variation</th><th className="w-[130px] px-3 py-3">Cartons</th><th className="w-[130px] px-3 py-3">Extra qty</th><th className="w-[130px] px-3 py-3">Testing qty</th><th className="w-[120px] px-3 py-3">Total qty</th><th className="w-[120px] px-3 py-3">Final qty</th><th className="w-[130px] px-3 py-3">Total weight</th></tr></thead>
+                        <tbody>{calculatedRows.map((row) => <tr key={row.productId} className="border-b border-white/[0.045] last:border-0">
+                          <td className="px-3 py-3.5"><p className="text-[11px] font-medium text-white/85">{row.product?.name ?? "Product unavailable"}</p><p className="mt-1 text-[9px] text-white/40">{row.product?.variation ?? ""} · {row.product?.unitsPerCarton ?? 0} {row.product?.unit ?? "units"} / carton</p></td>
+                          <td className="px-3 py-3"><input aria-label={`${row.product?.name ?? "Product"} cartons`} type="number" min="0" step="1" value={row.cartons} onChange={(event) => updateRow(row.productId, "cartons", event.target.value)} className="h-10 w-full rounded-lg border border-white/[0.09] bg-[#020B1F] px-2.5 text-[11px] text-white outline-none focus:border-[#2563EB]/60" /></td>
+                          <td className="px-3 py-3"><input aria-label={`${row.product?.name ?? "Product"} extra quantity`} type="number" min="0" step="1" value={row.extraQuantity} onChange={(event) => updateRow(row.productId, "extraQuantity", event.target.value)} className="h-10 w-full rounded-lg border border-white/[0.09] bg-[#020B1F] px-2.5 text-[11px] text-white outline-none focus:border-[#2563EB]/60" /></td>
+                          <td className="px-3 py-3"><input aria-label={`${row.product?.name ?? "Product"} testing quantity`} type="number" min="0" step="1" value={row.testingQuantity} onChange={(event) => updateRow(row.productId, "testingQuantity", event.target.value)} className={`h-10 w-full rounded-lg border bg-[#020B1F] px-2.5 text-[11px] text-white outline-none focus:border-[#2563EB]/60 ${row.testingExceeds ? "border-[#e58b7e]/60" : "border-white/[0.09]"}`} /></td>
+                          <td className="px-3 py-3 font-mono text-[11px] text-white/70">{row.countedQuantity}</td>
+                          <td className="px-3 py-3 font-mono text-[11px] font-semibold text-[#2563EB]">{row.totalQuantity}</td>
+                          <td className="px-3 py-3 font-mono text-[11px] text-white/70">{row.totalWeightKg.toFixed(3)} kg</td>
+                        </tr>)}</tbody>
+                      </table>
+                    </div>
                     {!products.length && <p className="px-4 py-8 text-center text-[11px] text-white/35">No products available.</p>}
                   </div>
                   <div className="mt-4 grid gap-3 sm:grid-cols-2">
